@@ -46,7 +46,7 @@ def ease(t):
     return 1 - (1 - t) * (1 - t) * (1 - t)
 
 def tile(text, fg, bg):
-    return render.Box(width = 21, height = 10, color = bg, child = render.Text(text, font = "tb-8", color = fg))
+    return render.Box(width = 17, height = 10, color = bg, child = render.Text(text, font = "tb-8", color = fg))
 
 def team_row(name, score, winning, mine, record):
     fg = GREEN if mine else RED
@@ -58,7 +58,7 @@ def team_row(name, score, winning, mine, record):
         children = [
             render.Row(cross_align = "center", children = [
                 tile(abbrev(name), fg, bg),
-                render.Box(width = 2, height = 1),
+                render.Box(width = 1, height = 1),
                 render.Text(record, font = "tom-thumb", color = DIM),
             ]),
             render.Text("%d" % score, font = "6x10", color = fg if winning else WHITE),
