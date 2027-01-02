@@ -4,12 +4,40 @@
   "team": "Fun Guys",
   "score": 1096,
   "yesterday": 839,
-  "record": "11-9"
+  "record": "11-9",
+  "top": [
+   {
+    "name": "Ausar Thompson",
+    "points": 46
+   },
+   {
+    "name": "Victor Wembanyama",
+    "points": 46
+   },
+   {
+    "name": "RJ Barrett",
+    "points": 43
+   }
+  ]
  },
  "opponent": {
   "team": "bagel princess",
   "score": 970,
   "yesterday": 719,
-  "record": "10-10"
+  "record": "10-10",
+  "top": [
+   {
+    "name": "Tyrese Maxey",
+    "points": 59
+   },
+   {
+    "name": "Paul George",
+    "points": 57
+   },
+   {
+    "name": "Daniss Jenkins",
+    "points": 40
+   }
+  ]
  }
 }
