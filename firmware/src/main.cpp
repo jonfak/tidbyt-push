@@ -9,6 +9,8 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <AnimatedGIF.h>
 #include <time.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Fonts/TomThumb.h>
 
@@ -100,6 +102,50 @@ void refresh() {
   Serial.printf("playlist: %d apps\n", n);
 }
 
+// ---- Sleep / wake over the home network ----
+// GET http://tidbyt.local/sleep  -> screen off      GET /wake -> back on
+// GET /toggle                    -> flip it         GET /status -> "asleep" or "awake"
+// Sleep ends on its own after 12 hours, in case a wake request is missed.
+volatile bool sleeping = false;
+volatile uint32_t sleptAt = 0;
+const uint32_t MAX_SLEEP_MS = 12UL * 3600 * 1000;
+WebServer server(80);
+
+void setSleep(bool on) { sleeping = on; if (on) sleptAt = millis(); }
+
+// Night mode: dark from 10pm to 7am Los Angeles time, every day. A manual /wake or
+// /sleep wins until the next switch-over.
+const char *NIGHT_TZ = "PST8PDT,M3.2.0,M11.1.0";
+const int NIGHT_START = 22, NIGHT_END = 7;
+int lastNight = -1;   // -1 until the time is known
+
+void nightCheck() {
+  time_t now = time(nullptr);
+  if (now < 1700000000) return;          // clock not synced yet
+  setenv("TZ", NIGHT_TZ, 1); tzset();
+  struct tm t; localtime_r(&now, &t);
+  int night = (t.tm_hour >= NIGHT_START || t.tm_hour < NIGHT_END) ? 1 : 0;
+  if (night != lastNight) {
+    if (lastNight != -1 || night) setSleep(night);   // at boot, only act if it's night
+    lastNight = night;
+  }
+}
+
+void serverTask(void *) {
+  server.on("/sleep", [] { setSleep(true); server.send(200, "text/plain", "asleep\n"); });
+  server.on("/wake", [] { setSleep(false); server.send(200, "text/plain", "awake\n"); });
+  server.on("/toggle", [] { setSleep(!sleeping); server.send(200, "text/plain", sleeping ? "asleep\n" : "awake\n"); });
+  server.on("/status", [] { server.send(200, "text/plain", String(sleeping ? "asleep" : "awake") + " (night mode 10pm-7am)\n"); });
+  server.begin();
+  for (;;) { server.handleClient(); vTaskDelay(pdMS_TO_TICKS(20)); }
+}
+
+// Wait up to ms, but stop early if the sign is told to sleep.
+void nap(uint32_t ms) {
+  uint32_t end = millis() + ms;
+  while ((int32_t)(end - millis()) > 0 && !sleeping) delay(min<uint32_t>(50, end - millis()));
+}
+
 void setup() {
   Serial.begin(115200);
   HUB75_I2S_CFG cfg(64, 32, 1, PINS);
@@ -126,6 +172,10 @@ void setup() {
     prefs.putString("url", imageUrl);
   }
   Serial.printf("connected, url=%s\n", imageUrl.c_str());
+  MDNS.begin("tidbyt");
+  MDNS.addService("http", "tcp", 80);
+  xTaskCreatePinnedToCore(serverTask, "web", 4096, nullptr, 1, nullptr, 0);
+  Serial.printf("sleep/wake: http://tidbyt.local/sleep  or  http://%s/sleep\n", WiFi.localIP().toString().c_str());
   showText("Loading", "");
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   gif.begin(LITTLE_ENDIAN_PIXELS);
@@ -214,6 +264,15 @@ void drawClock(const char *tz) {
 
 void loop() {
   if (millis() - lastCheck > REFRESH_MS) { lastCheck = millis(); refresh(); }
+  nightCheck();
+  if (sleeping && millis() - sleptAt > MAX_SLEEP_MS) setSleep(false);
+  if (sleeping) {
+    panel->setBrightness8(0);
+    panel->clearScreen();
+    while (sleeping && millis() - sleptAt <= MAX_SLEEP_MS) { delay(500); nightCheck(); }
+    panel->setBrightness8(100);
+    return;
+  }
   if (!slideCount) { delay(1000); return; }
   Slide &sl = slides[current % slideCount];
   uint32_t until = millis() + sl.secs * 1000;
@@ -221,22 +280,22 @@ void loop() {
   if (sl.tz[0]) {
     // Redraw only when the minute changes, so it never flickers.
     int lastMin = -1;
-    while (millis() < until) {
+    while (millis() < until && !sleeping) {
       time_t now = time(nullptr);
       int m = now / 60;
       if (m != lastMin) { drawClock(sl.tz); lastMin = m; }
       drawColon(now % 2 == 0);   // blink once a second; only the colon's pixels change
-      delay(200);
+      nap(200);
     }
   } else {
     panel->clearScreen();  // once per app, not every loop
-    while (millis() < until) {
-      if (!gif.open(sl.buf, sl.len, drawLine)) { delay(until - millis()); break; }
+    while (millis() < until && !sleeping) {
+      if (!gif.open(sl.buf, sl.len, drawLine)) { nap(until - millis()); break; }
       int frames = 0;
-      while (millis() < until && gif.playFrame(true, nullptr)) frames++;
+      while (millis() < until && !sleeping && gif.playFrame(true, nullptr)) frames++;
       gif.close();
       // A still image (one frame): it's drawn, so just hold it.
-      if (frames == 0 && millis() < until) delay(until - millis());
+      if (frames == 0 && millis() < until) nap(until - millis());
     }
   }
   current = (current + 1) % slideCount;
