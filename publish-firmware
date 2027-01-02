@@ -16,6 +16,7 @@ echo $v > fw-version.txt
 echo $v > fw-version-s3.txt
 git add firmware firmware.bin firmware-s3.bin fw-version.txt fw-version-s3.txt publish-firmware
 git commit -qm "Firmware v$v (over the air)"
+git checkout -q -- frames playlist.txt boards 2>/dev/null || true   # local test renders; GitHub makes the real ones
 git pull -q --rebase -X theirs
 git push -q
 echo "Published firmware v$v. The sign installs it within ~30-40 minutes (or at its next reboot)."
