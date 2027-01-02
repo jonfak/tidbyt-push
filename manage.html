@@ -217,7 +217,7 @@ const nameOf = app => meta[app]?.name || app.replace("apps/", "").replace(/_/g, 
 const isDirty = () => serialize() !== saved;
 
 /* ---------- board preview ---------- */
-let playTimer, clockTimer, playIdx = 0;
+let playTimer, clockTimer, playIdx = 0, pinned = null;   // pinned: an app you tapped to preview
 function shown() { return slides.map((s, i) => ({ s, i })).filter(x => x.s.on); }
 function play() {
   clearTimeout(playTimer); clearInterval(clockTimer);
@@ -225,15 +225,26 @@ function play() {
   const total = list.reduce((t, x) => t + x.s.secs, 0);
   $("#loopLen").textContent = list.length ? `${list.length} apps · ${total}s loop` : "";
   if (!list.length) return paint(null, "Nothing in the rotation yet");
-  const { s, i } = list[playIdx % list.length];
+  // Same math as the sign: position = (ms since 1970) mod loop length, so this matches the board.
+  let k, elapsed = 0;
+  const preview = pinned !== null;
+  if (preview) { k = pinned; pinned = null; }
+  else {
+    let pos = Date.now() % (total * 1000);
+    k = 0;
+    while (pos >= list[k].s.secs * 1000) { pos -= list[k].s.secs * 1000; k++; }
+    elapsed = pos;
+  }
+  playIdx = k;
+  const { s, i } = list[k];
   paint(s, null, i);
-  $("#nowName").innerHTML = `Now showing <b>${esc(nameOf(s.app))}</b>`;
+  $("#nowName").innerHTML = `${preview ? "Previewing" : "Now showing"} <b>${esc(nameOf(s.app))}</b>`;
   document.querySelectorAll(".seg").forEach(el => {
     el.classList.remove("playing"); const b = el.querySelector(".bar"); if (b) b.style.animationDuration = "";
   });
   const seg = document.querySelector(`.seg[data-i="${i}"]`);
-  if (seg) { void seg.offsetWidth; seg.querySelector(".bar").style.animationDuration = s.secs + "s"; seg.classList.add("playing"); }
-  playTimer = setTimeout(() => { playIdx++; play(); }, s.secs * 1000);
+  if (seg) { const bar = seg.querySelector(".bar"); void seg.offsetWidth; bar.style.animationDuration = s.secs + "s"; bar.style.animationDelay = -(elapsed / 1000) + "s"; seg.classList.add("playing"); }
+  playTimer = setTimeout(play, s.secs * 1000 - elapsed + 30);
 }
 function paint(s, msg) {
   const scr = $("#screen");
@@ -372,10 +383,10 @@ function wireLocation(input, s) {                 // city search (Open-Meteo, fr
 /* ---------- save ---------- */
 function changed() { $("#savebar").classList.toggle("show", isDirty()); toast(""); }
 function toast(m, err) { const t = $("#toast"); t.textContent = m; t.className = "toast" + (err ? " err" : ""); }
-function renderAll(dirty) {
+function renderAll(dirty, pin = true) {
   renderStrip(); renderPanel();
-  const k = shown().findIndex(x => x.i === sel);   // show the app you picked, then carry on from there
-  playIdx = k < 0 ? 0 : k; play();
+  const k = shown().findIndex(x => x.i === sel);   // show the app you picked, then go back to matching the sign
+  pinned = pin && k >= 0 ? k : null; play();
   if (dirty) changed();
 }
 function saveViaGitHub() {
@@ -412,7 +423,7 @@ async function load() {
   apps = dir.filter(d => d.type === "dir").map(d => "apps/" + d.name)
             .sort((a, b) => (meta[b] ? 1 : 0) - (meta[a] ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
   saved = b64dec(file.content); parse(saved); saved = serialize();
-  renderAll(false);
+  renderAll(false, false);   // on load, show what the sign is showing
 }
 async function start() {
   $("#connect").hidden = true; $("#app").hidden = false;
