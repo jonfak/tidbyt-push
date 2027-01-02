@@ -8,10 +8,13 @@ PIO="${PIO:-$HOME/Library/Application Support/Claude/scratch-workspaces/2af1a0cb
 v=$(( $(cat firmware/version.txt) + 1 ))
 echo $v > firmware/version.txt
 printf '#pragma once\n#define FW_VERSION %d\n' $v > firmware/src/version.h
-(cd firmware && "$PIO" -m platformio run >/tmp/tidbyt-fw-build.log 2>&1) || { echo "Build failed; see /tmp/tidbyt-fw-build.log"; exit 1; }
+# Two builds: the Tidbyt (ESP32) and DIY boards (MatrixPortal S3). Each checks its own file.
+(cd firmware && "$PIO" -m platformio run -e tidbyt -e matrixportal_s3 >/tmp/tidbyt-fw-build.log 2>&1) || { echo "Build failed; see /tmp/tidbyt-fw-build.log"; exit 1; }
 cp "$HOME/.tidbyt-fw-build/build/tidbyt/firmware.bin" firmware.bin
+cp "$HOME/.tidbyt-fw-build/build/matrixportal_s3/firmware.bin" firmware-s3.bin
 echo $v > fw-version.txt
-git add firmware firmware.bin fw-version.txt publish-firmware
+echo $v > fw-version-s3.txt
+git add firmware firmware.bin firmware-s3.bin fw-version.txt fw-version-s3.txt publish-firmware
 git commit -qm "Firmware v$v (over the air)"
 git pull -q --rebase -X theirs
 git push -q

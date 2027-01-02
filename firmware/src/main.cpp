@@ -20,12 +20,24 @@ static const char *DEFAULT_URL = "https://jonfak.github.io/tidbyt-push/";
 static const uint32_t REFRESH_MS = 60 * 1000;
 
 // Pin map read from the board's own boot log (Tidbyt Gen 1, FM6124 panel).
+#ifdef MATRIXPORTAL_S3
+// Adafruit MatrixPortal S3, plugged straight onto the panel
+static HUB75_I2S_CFG::i2s_pins PINS = {42, 41, 40, 38, 39, 37, 45, 36, 48, 35, 21, 47, 14, 2};
+#else
+// Tidbyt Gen 1
 static HUB75_I2S_CFG::i2s_pins PINS = {5, 23, 4, 2, 22, 32, 25, 21, 26, 19, -1, 18, 27, 15};
+#endif
 
 MatrixPanel_I2S_DMA *panel;
 AnimatedGIF gif;
 Preferences prefs;
-String imageUrl;
+String imageUrl;   // this board's folder: the site root for "desk", else <site>/boards/<name>/
+String siteUrl;    // the site root (firmware updates and matched boards' images live here)
+String boardName;  // set in the Wi-Fi setup screen; "desk" is the main board
+
+#ifndef FW_SUFFIX
+#define FW_SUFFIX ""   // "-s3" on MatrixPortal S3 boards: they get their own firmware file
+#endif
 struct Slide { uint8_t *buf; size_t len; uint32_t secs; char tz[48]; };  // tz set = on-board clock
 static const int MAX_SLIDES = 16;
 Slide slides[MAX_SLIDES];
@@ -93,7 +105,9 @@ void refresh() {
     if (sscanf(line, "%63s %u", file, &secs) < 1) continue;
     Slide s{nullptr, 0, secs ? secs : 8, ""};
     if (!strncmp(file, "clock:", 6)) { strlcpy(s.tz, file + 6, sizeof s.tz); fresh[n++] = s; continue; }
-    int c = download(imageUrl + file, &s.buf, &s.len);
+    // "/path" = from the site root (a board that matches another board uses its images)
+    String src = file[0] == '/' ? siteUrl + String(file + 1) : imageUrl + String(file);
+    int c = download(src, &s.buf, &s.len);
     if (c == 200) fresh[n++] = s; else Serial.printf("%s -> %d\n", file, c);
   }
   free(pl);
@@ -162,7 +176,7 @@ void otaCheck() {
     if (attempt > 1) delay(3000 * (attempt - 1));
     WiFiClientSecure tls; tls.setInsecure();
     HTTPClient http;
-    http.begin(tls, imageUrl + "fw-version.txt?t=" + String(millis()));
+    http.begin(tls, siteUrl + "fw-version" FW_SUFFIX ".txt?t=" + String(millis()));
     code = http.GET();
     latest = code == 200 ? http.getString().toInt() : 0;
     http.end();
@@ -173,37 +187,45 @@ void otaCheck() {
   showText("Updating", ("to v" + String(latest)).c_str());
   WiFiClientSecure tls2; tls2.setInsecure();
   httpUpdate.rebootOnUpdate(true);
-  t_httpUpdate_return r = httpUpdate.update(tls2, imageUrl + "firmware.bin");
+  t_httpUpdate_return r = httpUpdate.update(tls2, siteUrl + "firmware" FW_SUFFIX ".bin");
   Serial.printf("ota: result %d %s\n", r, httpUpdate.getLastErrorString().c_str());
 }
 
 void setup() {
   Serial.begin(115200);
   HUB75_I2S_CFG cfg(64, 32, 1, PINS);
-  cfg.driver = HUB75_I2S_CFG::FM6124;
+#ifndef MATRIXPORTAL_S3
+  cfg.driver = HUB75_I2S_CFG::FM6124;   // Tidbyt's panel chip; generic panels use the default
+#endif
   cfg.clkphase = false;
   panel = new MatrixPanel_I2S_DMA(cfg);
   panel->begin();
   panel->setBrightness8(100);
 
   prefs.begin("tidbyt");
-  imageUrl = prefs.getString("url", DEFAULT_URL);
-  if (imageUrl.endsWith(".gif") || imageUrl.endsWith(".webp")) { imageUrl = DEFAULT_URL; prefs.putString("url", imageUrl); }  // old single-image setting
-  if (!imageUrl.endsWith("/")) imageUrl += "/";
+  siteUrl = prefs.getString("url", DEFAULT_URL);
+  if (siteUrl.endsWith(".gif") || siteUrl.endsWith(".webp")) { siteUrl = DEFAULT_URL; prefs.putString("url", siteUrl); }  // old single-image setting
+  if (!siteUrl.endsWith("/")) siteUrl += "/";
+  boardName = prefs.getString("board", "desk");
 
   showText("Wi-Fi...", "");
   WiFiManager wm;
-  WiFiManagerParameter urlParam("url", "Playlist base URL", imageUrl.c_str(), 200);
+  WiFiManagerParameter boardParam("board", "Board name (desk, dad, ...)", boardName.c_str(), 24);
+  WiFiManagerParameter urlParam("url", "Site address (leave as is)", siteUrl.c_str(), 200);
+  wm.addParameter(&boardParam);
   wm.addParameter(&urlParam);
   wm.setAPCallback([](WiFiManager *) { showText("Join Wi-Fi", "TIDBYT-SETUP"); });
   wm.setConfigPortalTimeout(0);
   wm.autoConnect("TIDBYT-SETUP");
-  if (String(urlParam.getValue()) != imageUrl && strlen(urlParam.getValue())) {
-    imageUrl = urlParam.getValue();
-    prefs.putString("url", imageUrl);
+  if (strlen(urlParam.getValue()) && String(urlParam.getValue()) != siteUrl) {
+    siteUrl = urlParam.getValue(); if (!siteUrl.endsWith("/")) siteUrl += "/";
+    prefs.putString("url", siteUrl);
   }
+  String b = String(boardParam.getValue()); b.trim(); b.toLowerCase();
+  if (b.length() && b != boardName) { boardName = b; prefs.putString("board", boardName); }
+  imageUrl = boardName == "desk" ? siteUrl : siteUrl + "boards/" + boardName + "/";
   Serial.printf("connected, url=%s\n", imageUrl.c_str());
-  MDNS.begin("tidbyt");
+  MDNS.begin(boardName == "desk" ? "tidbyt" : ("tidbyt-" + boardName).c_str());
   MDNS.addService("http", "tcp", 80);
   xTaskCreatePinnedToCore(serverTask, "web", 4096, nullptr, 1, nullptr, 0);
   Serial.printf("sleep/wake: http://tidbyt.local/sleep  or  http://%s/sleep\n", WiFi.localIP().toString().c_str());
