@@ -1,12 +1,25 @@
 #!/bin/bash
-# Usage: ./push apps/clock [key=value ...]
-# Renders a Pixlet app and publishes it as frame.webp on GitHub Pages.
+# Usage:
+#   ./push apps/message msg="Hi"            show it once (fixed content)
+#   ./push --live apps/clock tz=America/Los_Angeles
+#                                           keep it current: GitHub re-renders it every ~10 min
+#   ./push --stop-live                      stop the automatic re-rendering
 set -euo pipefail
 cd "$(dirname "$0")"
-app="${1:?usage: ./push apps/<name> [key=value ...]}"; shift
+live=0
+if [[ "${1:-}" == "--stop-live" ]]; then
+  git rm -q --ignore-unmatch live.txt
+  git commit -qm "stop live app" && git push -q && echo "Live updates stopped."; exit 0
+fi
+if [[ "${1:-}" == "--live" ]]; then live=1; shift; fi
+app="${1:?usage: ./push [--live] apps/<name> [key=value ...]}"; shift
 pixlet render "$app" "$@" -o frame.webp
 pixlet render "$app" "$@" --gif -o frame.gif
+if [[ $live == 1 ]]; then printf '%s\n' "$app" "$@" > live.txt; git add live.txt
+else git rm -q --ignore-unmatch live.txt; fi
 git add frame.webp frame.gif
 git commit -qm "push $(basename "$app")" || { echo "No change."; exit 0; }
 git push -q
-echo "Pushed. The board will show it within ~10 minutes (GitHub Pages cache)."
+echo "Pushed. The board will show it within ~10 minutes."
+[[ $live == 1 ]] && echo "Live: GitHub will re-render it about every 10 minutes."
+true
