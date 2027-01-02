@@ -51,6 +51,12 @@
   /* ---- rotation strip: width of each block = how long it shows ---- */
   h2 { font-size: 15px; font-weight: 600; margin: 32px 0 10px; }
   .hint { color: var(--muted); font-size: 14px; margin: -6px 0 12px; }
+  .boardbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 0 0 18px; }
+  .boardbar select { font: inherit; font-weight: 600; padding: 8px 10px; border-radius: 10px; border: 1px solid #c9ccd1; background: #fff; }
+  .matchbox { border: 1px solid #c9ccd1; border-radius: 14px; padding: 14px 16px; margin: 0 0 18px; background: #fff; }
+  .matchbox p { margin: 0 0 10px; }
+  .matchbox .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .readonly .strip, .readonly #panel { opacity: .55; pointer-events: none; }
   .strip { display: flex; gap: 4px; align-items: stretch; }
   .seg { position: relative; min-width: 56px; border: 0; border-radius: var(--r-sm); padding: 10px 10px 12px;
          background: var(--surface); text-align: left; cursor: pointer; overflow: hidden;
@@ -147,6 +153,10 @@
   </div>
 
   <div id="app" hidden>
+    <div class="boardbar" id="boardbar" hidden>
+      <label>Sign <select id="board" aria-label="Which sign"></select></label>
+    </div>
+    <div class="matchbox" id="matchbox" hidden></div>
     <h2>Rotation</h2>
     <p class="hint">Plays left to right, then repeats. Wider blocks stay on screen longer.</p>
     <div class="strip" id="strip"></div>
@@ -165,6 +175,13 @@
 <script>
 const REPO = "jonfak/tidbyt-push", API = "https://api.github.com/repos/" + REPO;
 const SITE = "https://jonfak.github.io/tidbyt-push/";
+// Boards: "desk" is the main sign (files at the top level); others live in boards/<id>/.
+let boards = [{ id: "desk", name: "My desk" }];
+let board = new URLSearchParams(location.search).get("board") || localStorage.getItem("tidbyt_board") || "desk";
+let matching = "";   // if this board matches another, that board's id
+const dirOf = b => b === "desk" ? "" : `boards/${b}/`;
+const boardName = b => (boards.find(x => x.id === b) || { name: b }).name;
+const shownBoard = () => matching || board;   // whose rotation is on this sign
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -258,7 +275,7 @@ function paint(s, msg) {
   }
   if (s.frame == null) { empty.textContent = "Preview appears after you save"; empty.hidden = false; return; }
   const img = new Image(); img.alt = nameOf(s.app) + " preview";
-  img.src = `${SITE}frames/${s.frame}.gif?v=${stamp}`;
+  img.src = `${SITE}${dirOf(shownBoard())}frames/${s.frame}.gif?v=${stamp}`;
   img.onerror = () => { img.remove(); empty.textContent = "No preview yet. Save, then check back in a few minutes."; empty.hidden = false; };
   scr.prepend(img);
 }
@@ -394,7 +411,7 @@ function saveViaGitHub() {
   // rotation filled in as inbox/<time>.conf; tapping "Commit changes" applies it.
   const text = serialize();
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
-  const url = "https://github.com/" + REPO + "/new/main?filename=" + encodeURIComponent("inbox/" + stamp + ".conf")
+  const url = "https://github.com/" + REPO + "/new/main?filename=" + encodeURIComponent("inbox/" + board + "__" + stamp + ".conf")
     + "&value=" + encodeURIComponent(text) + "&message=" + encodeURIComponent("Update rotation from manager");
   window.open(url, "_blank");
   saved = text;
@@ -406,7 +423,8 @@ async function save() {
   const btn = $("#save"); btn.disabled = true; $("#saveMsg").textContent = "Saving…";
   try {
     const text = serialize();
-    const r = await gh("/contents/playlist.conf", { method: "PUT", body: JSON.stringify({ message: "Update rotation from manager", content: b64enc(text), sha }) });
+    const r = await gh("/contents/" + dirOf(board) + "playlist.conf", { method: "PUT", body: JSON.stringify({ message: "Update rotation from manager", content: b64enc(text), sha }) });
+    if (matching) { try { const m = await gh("/contents/boards/" + board + "/match"); await gh("/contents/boards/" + board + "/match", { method: "DELETE", body: JSON.stringify({ message: "Set up separately", sha: m.sha }) }); } catch {} matching = ""; renderMatch(); }
     sha = r.content.sha; saved = text;
     $("#savebar").classList.remove("show");
     toast("Saved. The sign updates in about 10 minutes.");
@@ -417,19 +435,73 @@ async function save() {
 /* ---------- start ---------- */
 async function load() {
   const [file, dir, m] = await Promise.all([
-    gh("/contents/playlist.conf"), gh("/contents/apps"),
+    gh("/contents/" + dirOf(board) + "playlist.conf").catch(() => gh("/contents/playlist.conf")), gh("/contents/apps"),
     fetch(SITE + "apps.json?v=" + Date.now()).then(r => r.ok ? r.json() : {}).catch(() => ({}))]);
+  // Does this board match another one?
+  matching = "";
+  if (board !== "desk") {
+    try { const m = await gh("/contents/boards/" + board + "/match"); matching = b64dec(m.content).trim(); } catch {}
+  }
+  if (matching) {   // show the rotation it's actually showing
+    try { const f = await gh("/contents/" + dirOf(matching) + "playlist.conf"); file.content = f.content; } catch {}
+  }
+  renderMatch();
   meta = m; sha = file.sha;
   apps = dir.filter(d => d.type === "dir").map(d => "apps/" + d.name)
             .sort((a, b) => (meta[b] ? 1 : 0) - (meta[a] ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
   saved = b64dec(file.content); parse(saved); saved = serialize();
   renderAll(false, false);   // on load, show what the sign is showing
 }
+function renderMatch() {
+  const box = $("#matchbox"), app = $("#app");
+  const others = boards.filter(b => b.id !== board);
+  app.classList.toggle("readonly", !!matching);
+  if (board === "desk" || !others.length) { box.hidden = true; return; }
+  box.hidden = false;
+  if (matching) {
+    box.innerHTML = `<p><b>${esc(boardName(board))}</b> shows exactly what <b>${esc(boardName(matching))}</b> shows. Changes there appear here too.</p>
+      <div class="row"><button class="btn" id="separate">Set up separately</button><span class="hint" style="margin:0">Starts from the current apps; then edit freely.</span></div>`;
+    $("#separate").onclick = () => { matching = ""; app.classList.remove("readonly"); renderMatch(); saved = ""; changed();
+      toast("Now set up separately. Edit the apps, then Save."); };
+  } else {
+    box.innerHTML = `<p><b>${esc(boardName(board))}</b> has its own apps.</p>
+      <div class="row"><label>Match <select id="matchWith">${others.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select></label>
+      <button class="btn undo" id="doMatch">Match it</button></div>`;
+    $("#doMatch").onclick = () => saveMatch($("#matchWith").value);
+  }
+}
+async function saveMatch(target) {
+  if (!token) {
+    const stampM = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
+    window.open("https://github.com/" + REPO + "/new/main?filename=" + encodeURIComponent("inbox/" + board + "__" + stampM + ".match")
+      + "&value=" + encodeURIComponent(target + "\n") + "&message=" + encodeURIComponent(`${boardName(board)}: match ${boardName(target)}`), "_blank");
+    toast(`GitHub opened. Tap \u201cCommit changes\u201d and ${boardName(board)} will match ${boardName(target)} in about 10 minutes.`);
+    return;
+  }
+  try {
+    let shaM; try { shaM = (await gh("/contents/boards/" + board + "/match")).sha; } catch {}
+    await gh("/contents/boards/" + board + "/match", { method: "PUT", body: JSON.stringify({ message: `${boardName(board)}: match ${boardName(target)}`, content: b64enc(target + "\n"), sha: shaM }) });
+    toast(`${boardName(board)} will match ${boardName(target)} in about 10 minutes.`); load();
+  } catch (e) { toast(e.message, true); }
+}
+async function loadBoards() {
+  try { const b = await (await fetch(SITE + "boards.json?v=" + Date.now())).json(); if (Array.isArray(b) && b.length) boards = b; } catch {}
+  if (!boards.some(b => b.id === board)) board = "desk";
+  const sel = $("#board");
+  sel.innerHTML = boards.map(b => `<option value="${esc(b.id)}"${b.id === board ? " selected" : ""}>${esc(b.name)}</option>`).join("");
+  $("#boardbar").hidden = boards.length < 2;
+  sel.onchange = () => {
+    if (isDirty() && !confirm("You have unsaved changes on this sign. Switch anyway?")) { sel.value = board; return; }
+    board = sel.value; localStorage.setItem("tidbyt_board", board);
+    history.replaceState(null, "", board === "desk" ? location.pathname : "?board=" + board);
+    load();
+  };
+}
 async function start() {
   $("#connect").hidden = true; $("#app").hidden = false;
   $("#logout").hidden = !token;
   $("#saveMode").textContent = token ? "Saves go straight to your sign." : "Saving opens GitHub (you're already signed in there): tap \u201cCommit changes\u201d to confirm.";
-  try { await load(); }
+  try { await loadBoards(); await load(); }
   catch (e) {
     if (/token|see tidbyt/.test(e.message)) { localStorage.removeItem("tidbyt_token"); token = ""; start(); $("#connectMsg").textContent = e.message; $("#connectMsg").className = "toast err"; }
     else toast(e.message, true);
