@@ -1,2 +1,0 @@
-apps/clock
-tz=America/Los_Angeles
