@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); d["me"]["score"]; d["opponent"]["score"]; json.dump(d, open("fantasy.json","w"), indent=1)' "$1"
-git pull -q --rebase
+git pull -q --rebase -X theirs
 git add fantasy.json
 git commit -qm "fantasy scores" || { echo "No change."; exit 0; }
 git push -q

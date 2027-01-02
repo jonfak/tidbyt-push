@@ -3,6 +3,7 @@
 # GitHub also re-renders it about every 10 minutes so live apps stay current.
 set -euo pipefail
 cd "$(dirname "$0")"
+git pull -q --rebase -X theirs   # take in GitHub's refresh commits first
 ./render-all
 git add -A playlist.conf playlist.txt frames apps
 git rm -q --cached --ignore-unmatch frame.webp frame.gif live.txt
