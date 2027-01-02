@@ -137,7 +137,7 @@ void serverTask(void *) {
   server.on("/sleep", [] { setSleep(true); server.send(200, "text/plain", "asleep\n"); });
   server.on("/wake", [] { setSleep(false); server.send(200, "text/plain", "awake\n"); });
   server.on("/toggle", [] { setSleep(!sleeping); server.send(200, "text/plain", sleeping ? "asleep\n" : "awake\n"); });
-  server.on("/status", [] { server.send(200, "text/plain", String(sleeping ? "asleep" : "awake") + " (night mode 10pm-7am)\n"); });
+  server.on("/status", [] { server.send(200, "text/plain", String(sleeping ? "asleep" : "awake") + " (night mode 10pm-7am), slide " + String(current + 1) + " of " + String(slideCount) + ", firmware v" + String(FW_VERSION) + "\n"); });
   server.begin();
   for (;;) { server.handleClient(); vTaskDelay(pdMS_TO_TICKS(20)); }
 }
@@ -307,8 +307,25 @@ void loop() {
     return;
   }
   if (!slideCount) { delay(1000); return; }
+  // Pick the slide from the internet clock: position = (ms since 1970) mod loop length.
+  // The manager page does the same math, so its "Now showing" matches the sign.
+  uint32_t until;
+  {
+    uint32_t totalMs = 0;
+    for (int i = 0; i < slideCount; i++) totalMs += slides[i].secs * 1000;
+    struct timeval tv; gettimeofday(&tv, nullptr);
+    if (tv.tv_sec > 1700000000 && totalMs > 0) {
+      uint64_t nowMs = (uint64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+      uint32_t pos = nowMs % totalMs;
+      int i = 0;
+      while (pos >= slides[i].secs * 1000) { pos -= slides[i].secs * 1000; i++; }
+      current = i;
+      until = millis() + (slides[i].secs * 1000 - pos);
+    } else {
+      until = millis() + slides[current % slideCount].secs * 1000;   // clock not synced yet
+    }
+  }
   Slide &sl = slides[current % slideCount];
-  uint32_t until = millis() + sl.secs * 1000;
 
   if (sl.tz[0]) {
     // Redraw only when the minute changes, so it never flickers.

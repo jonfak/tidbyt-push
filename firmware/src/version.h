@@ -1,2 +1,2 @@
 #pragma once
-#define FW_VERSION 3
+#define FW_VERSION 4
