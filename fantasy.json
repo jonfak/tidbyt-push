@@ -3,11 +3,13 @@
  "me": {
   "team": "Fun Guys",
   "score": 1096,
-  "yesterday": 839
+  "yesterday": 839,
+  "record": "11-9"
  },
  "opponent": {
   "team": "bagel princess",
   "score": 970,
-  "yesterday": 719
+  "yesterday": 719,
+  "record": "10-10"
  }
 }
