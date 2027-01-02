@@ -20,6 +20,8 @@ jobs:
       - name: Render and publish
         env:
           TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
+          ESPN_S2: ${{ secrets.ESPN_S2 }}
+          ESPN_SWID: ${{ secrets.ESPN_SWID }}
         run: |
           ./render-all
           git config user.name "tidbyt-bot"

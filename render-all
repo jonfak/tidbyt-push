@@ -3,7 +3,7 @@
 # which the board reads: one "<file> <seconds>" line per app.
 set -uo pipefail
 cd "$(dirname "$0")"
-: "${TOMTOM_KEY:=}"             # empty unless the secret is set
+: "${TOMTOM_KEY:=}" "${ESPN_S2:=}" "${ESPN_SWID:=}"   # empty unless the secrets are set
 rm -rf frames && mkdir frames
 out="# $(date -u +%s)"$'\n'
 # Every app line gets frames/<i>.gif (hidden "# " lines too, as previews for

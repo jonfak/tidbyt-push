@@ -1,15 +1,111 @@
 {
-  "apps/clock": { "name": "Clock", "fields": [
-    { "key": "tz", "label": "Time zone", "type": "timezone", "default": "America/Los_Angeles" } ] },
-  "apps/weather_forecast": { "name": "Weather", "fields": [
-    { "key": "location", "label": "Location", "type": "location" },
-    { "key": "units", "label": "Units", "type": "choice", "default": "fahrenheit",
-      "options": [["fahrenheit", "°F"], ["celsius", "°C"]] } ] },
-  "apps/traffic_home": { "name": "Drive home", "note": "Needs a TomTom key saved as the GitHub secret TOMTOM_KEY.", "fields": [
-    { "key": "origin", "label": "From", "type": "location" },
-    { "key": "home", "label": "Home", "type": "location" },
-    { "key": "timezone", "label": "Time zone", "type": "timezone", "default": "America/Los_Angeles" },
-    { "key": "api_key", "type": "fixed", "value": "${TOMTOM_KEY}" } ] },
-  "apps/message": { "name": "Message", "fields": [
-    { "key": "msg", "label": "Text", "type": "text", "default": "Hello from my desk!" } ] }
+  "apps/clock": {
+    "name": "Clock",
+    "fields": [
+      {
+        "key": "tz",
+        "label": "Time zone",
+        "type": "timezone",
+        "default": "America/Los_Angeles"
+      }
+    ]
+  },
+  "apps/weather_forecast": {
+    "name": "Weather",
+    "fields": [
+      {
+        "key": "location",
+        "label": "Location",
+        "type": "location"
+      },
+      {
+        "key": "units",
+        "label": "Units",
+        "type": "choice",
+        "default": "fahrenheit",
+        "options": [
+          [
+            "fahrenheit",
+            "°F"
+          ],
+          [
+            "celsius",
+            "°C"
+          ]
+        ]
+      }
+    ]
+  },
+  "apps/traffic_home": {
+    "name": "Drive home",
+    "note": "Needs a TomTom key saved as the GitHub secret TOMTOM_KEY.",
+    "fields": [
+      {
+        "key": "origin",
+        "label": "From",
+        "type": "location"
+      },
+      {
+        "key": "home",
+        "label": "Home",
+        "type": "location"
+      },
+      {
+        "key": "timezone",
+        "label": "Time zone",
+        "type": "timezone",
+        "default": "America/Los_Angeles"
+      },
+      {
+        "key": "api_key",
+        "type": "fixed",
+        "value": "${TOMTOM_KEY}"
+      }
+    ]
+  },
+  "apps/message": {
+    "name": "Message",
+    "fields": [
+      {
+        "key": "msg",
+        "label": "Text",
+        "type": "text",
+        "default": "Hello from my desk!"
+      }
+    ]
+  },
+  "apps/fantasy_scores": {
+    "name": "Fantasy scores",
+    "note": "Your league is private. Save your ESPN login as the GitHub secrets ESPN_S2 and ESPN_SWID, then turn this on.",
+    "fields": [
+      {
+        "key": "league_id",
+        "label": "League ID",
+        "type": "text",
+        "default": "182241227"
+      },
+      {
+        "key": "team_id",
+        "label": "Team ID",
+        "type": "text",
+        "default": "26"
+      },
+      {
+        "key": "season",
+        "label": "Season",
+        "type": "text",
+        "default": "2027"
+      },
+      {
+        "key": "espn_s2",
+        "type": "fixed",
+        "value": "${ESPN_S2}"
+      },
+      {
+        "key": "swid",
+        "type": "fixed",
+        "value": "${ESPN_SWID}"
+      }
+    ]
+  }
 }
