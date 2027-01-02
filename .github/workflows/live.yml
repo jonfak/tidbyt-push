@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install pixlet
         run: |
-          curl -sL https://github.com/tidbyt/pixlet/releases/download/v0.34.0/pixlet_0.34.0_linux_amd64.tar.gz | tar xz pixlet
+          curl -sL https://github.com/tronbyt/pixlet/releases/download/v0.56.0/pixlet_v0.56.0_linux-amd64.tar.gz | tar xz pixlet
           sudo mv pixlet /usr/local/bin/
       - name: Render and publish
         env:
