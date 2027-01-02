@@ -156,12 +156,18 @@ const uint32_t OTA_CHECK_MS = 30UL * 60 * 1000;
 uint32_t lastOta = 0;
 
 void otaCheck() {
-  WiFiClientSecure tls; tls.setInsecure();
-  HTTPClient http;
-  http.begin(tls, imageUrl + "fw-version.txt?t=" + String(millis()));
-  int code = http.GET();
-  int latest = code == 200 ? http.getString().toInt() : 0;
-  http.end();
+  // Up to 3 tries, a few seconds apart: right after boot the network is often not quite ready.
+  int latest = 0, code = 0;
+  for (int attempt = 1; attempt <= 3 && latest <= 0; attempt++) {
+    if (attempt > 1) delay(3000 * (attempt - 1));
+    WiFiClientSecure tls; tls.setInsecure();
+    HTTPClient http;
+    http.begin(tls, imageUrl + "fw-version.txt?t=" + String(millis()));
+    code = http.GET();
+    latest = code == 200 ? http.getString().toInt() : 0;
+    http.end();
+    if (latest <= 0) Serial.printf("ota: check %d failed (HTTP %d)\n", attempt, code);
+  }
   Serial.printf("ota: running v%d, site has v%d\n", FW_VERSION, latest);
   if (latest <= FW_VERSION) return;
   showText("Updating", ("to v" + String(latest)).c_str());
