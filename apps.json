@@ -76,35 +76,12 @@
   },
   "apps/fantasy_scores": {
     "name": "Fantasy scores",
-    "note": "Your league is private. Save your ESPN login as the GitHub secrets ESPN_S2 and ESPN_SWID, then turn this on.",
+    "note": "Scores come from the ESPN connector on your laptop, refreshed by a scheduled task.",
     "fields": [
       {
-        "key": "league_id",
-        "label": "League ID",
-        "type": "text",
-        "default": "182241227"
-      },
-      {
-        "key": "team_id",
-        "label": "Team ID",
-        "type": "text",
-        "default": "26"
-      },
-      {
-        "key": "season",
-        "label": "Season",
-        "type": "text",
-        "default": "2027"
-      },
-      {
-        "key": "espn_s2",
+        "key": "data",
         "type": "fixed",
-        "value": "${ESPN_S2}"
-      },
-      {
-        "key": "swid",
-        "type": "fixed",
-        "value": "${ESPN_SWID}"
+        "value": "@fantasy.json"
       }
     ]
   }

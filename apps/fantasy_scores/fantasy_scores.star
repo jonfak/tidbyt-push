@@ -2,8 +2,10 @@
 Fantasy basketball: your ESPN head-to-head matchup, live.
 
 Config:
-  league_id, team_id, season   which league/team to show
-  espn_s2, swid                ESPN login cookies (needed for private leagues)
+  data=@fantasy.json           scores published from the laptop by ./fantasy-update
+                               (from the local ESPN connector); render-all inlines the file
+  league_id, team_id, season   or: fetch from ESPN directly...
+  espn_s2, swid                ...with login cookies (needed for private leagues)
   demo=true                    show sample data (for layout checks)
 """
 
@@ -21,6 +23,12 @@ DIM = "#8a8f98"
 def fetch(cfg):
     if cfg.get("demo") == "true":
         return {"me": ("Fun Guys", "FUN", 839.0), "opp": ("bagel princess", "BAGL", 719.0), "period": 11}, None
+
+    if cfg.get("data"):
+        j = json.decode(cfg.get("data"))
+        return {"me": (j["me"]["team"], "", float(j["me"]["score"])),
+                "opp": (j["opponent"]["team"], "", float(j["opponent"]["score"])),
+                "period": j.get("period", 0)}, None
 
     season, league, team = cfg.get("season", "2027"), cfg.get("league_id", ""), int(cfg.get("team_id", "0"))
     if not league or not team:

@@ -4,7 +4,7 @@ on:
     - cron: "7,22,37,52 * * * *"   # every 15 min, off the busy :00/:30 marks
   workflow_dispatch:
   push:                      # re-render right after the playlist or an app changes
-    paths: ["playlist.conf", "apps/**"]
+    paths: ["playlist.conf", "apps/**", "fantasy.json"]
 permissions:
   contents: write
 concurrency: render

@@ -1,0 +1,12 @@
+#!/bin/bash
+# ./fantasy-update '<json>'  publish fantasy scores for the sign.
+# JSON shape: {"period":11,"me":{"team":"Fun Guys","score":839},"opponent":{"team":"bagel princess","score":719}}
+# Called with data from the local ESPN connector; the push re-renders the sign.
+set -euo pipefail
+cd "$(dirname "$0")"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); d["me"]["score"]; d["opponent"]["score"]; json.dump(d, open("fantasy.json","w"), indent=1)' "$1"
+git pull -q --rebase
+git add fantasy.json
+git commit -qm "fantasy scores" || { echo "No change."; exit 0; }
+git push -q
+echo "Published fantasy scores."

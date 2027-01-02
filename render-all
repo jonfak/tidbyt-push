@@ -15,6 +15,9 @@ while IFS= read -r line; do
   elif [[ -z "${line// }" || "$line" == \#* ]]; then continue; fi
   eval "set -- $line"            # our own file: allows quoted JSON and ${SECRETS}
   secs=$1 app=$2; shift 2
+  args=(); for a in "$@"; do                     # key=@file  ->  key=<contents of file>
+    if [[ "$a" == *=@* ]]; then f="${a#*=@}"; args+=("${a%%=@*}=$(cat "$f" 2>/dev/null || echo '{}')"); else args+=("$a"); fi
+  done; set -- "${args[@]+"${args[@]}"}"
   if pixlet render "$app" "$@" --gif -o "frames/$i.gif" >/dev/null 2>frames/err.txt; then
     entry="frames/$i.gif"
     if [[ "$app" == "apps/clock" ]]; then   # the board draws the clock itself, live
