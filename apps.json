@@ -26,11 +26,11 @@
         "options": [
           [
             "fahrenheit",
-            "°F"
+            "\u00b0F"
           ],
           [
             "celsius",
-            "°C"
+            "\u00b0C"
           ]
         ]
       }
@@ -84,5 +84,24 @@
         "value": "@fantasy.json"
       }
     ]
+  },
+  "apps/nba_game": {
+    "name": "Lakers game",
+    "fields": [
+      {
+        "key": "team",
+        "label": "NBA team (3 letters, e.g. LAL)",
+        "type": "text",
+        "default": "LAL"
+      }
+    ]
+  },
+  "apps/soccersingle": {
+    "name": "Man United",
+    "fields": []
+  },
+  "apps/nflscores": {
+    "name": "NFL scores",
+    "fields": []
   }
 }
