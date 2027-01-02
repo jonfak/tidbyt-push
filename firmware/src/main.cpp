@@ -9,6 +9,8 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <AnimatedGIF.h>
 #include <time.h>
+#include <HTTPUpdate.h>
+#include "version.h"
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Fonts/FreeSansBold9pt7b.h>
@@ -146,6 +148,29 @@ void nap(uint32_t ms) {
   while ((int32_t)(end - millis()) > 0 && !sleeping) delay(min<uint32_t>(50, end - millis()));
 }
 
+// ---- Over-the-air updates ----
+// Every 30 minutes (and at boot), read fw-version.txt from the site. If it's higher than
+// this build's FW_VERSION, download firmware.bin, install it into the spare slot and reboot.
+// A failed or partial download changes nothing: the current firmware keeps running.
+const uint32_t OTA_CHECK_MS = 30UL * 60 * 1000;
+uint32_t lastOta = 0;
+
+void otaCheck() {
+  WiFiClientSecure tls; tls.setInsecure();
+  HTTPClient http;
+  http.begin(tls, imageUrl + "fw-version.txt?t=" + String(millis()));
+  int code = http.GET();
+  int latest = code == 200 ? http.getString().toInt() : 0;
+  http.end();
+  Serial.printf("ota: running v%d, site has v%d\n", FW_VERSION, latest);
+  if (latest <= FW_VERSION) return;
+  showText("Updating", ("to v" + String(latest)).c_str());
+  WiFiClientSecure tls2; tls2.setInsecure();
+  httpUpdate.rebootOnUpdate(true);
+  t_httpUpdate_return r = httpUpdate.update(tls2, imageUrl + "firmware.bin");
+  Serial.printf("ota: result %d %s\n", r, httpUpdate.getLastErrorString().c_str());
+}
+
 void setup() {
   Serial.begin(115200);
   HUB75_I2S_CFG cfg(64, 32, 1, PINS);
@@ -179,6 +204,7 @@ void setup() {
   showText("Loading", "");
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   gif.begin(LITTLE_ENDIAN_PIXELS);
+  otaCheck(); lastOta = millis();
   refresh();
   lastCheck = millis();
 }
@@ -264,6 +290,7 @@ void drawClock(const char *tz) {
 
 void loop() {
   if (millis() - lastCheck > REFRESH_MS) { lastCheck = millis(); refresh(); }
+  if (millis() - lastOta > OTA_CHECK_MS) { lastOta = millis(); otaCheck(); }
   nightCheck();
   if (sleeping && millis() - sleptAt > MAX_SLEEP_MS) setSleep(false);
   if (sleeping) {

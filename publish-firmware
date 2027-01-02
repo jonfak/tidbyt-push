@@ -1,0 +1,18 @@
+#!/bin/bash
+# ./publish-firmware   build the board firmware and send it over the air.
+# Bumps the version, builds, puts firmware.bin + fw-version.txt on the site and pushes.
+# The sign checks every 30 minutes (and at boot), installs it and reboots. No cable needed.
+set -euo pipefail
+cd "$(dirname "$0")"
+PIO="${PIO:-$HOME/Library/Application Support/Claude/scratch-workspaces/2af1a0cb-c412-40e9-bd6d-1ef45651fb6a/270719f7-acc7-43c4-b558-5244ddaf1ddb/scratch-2026-12-29-af826b/.venv/bin/python3}"
+v=$(( $(cat firmware/version.txt) + 1 ))
+echo $v > firmware/version.txt
+printf '#pragma once\n#define FW_VERSION %d\n' $v > firmware/src/version.h
+(cd firmware && "$PIO" -m platformio run >/tmp/tidbyt-fw-build.log 2>&1) || { echo "Build failed; see /tmp/tidbyt-fw-build.log"; exit 1; }
+cp "$HOME/.tidbyt-fw-build/build/tidbyt/firmware.bin" firmware.bin
+echo $v > fw-version.txt
+git add firmware firmware.bin fw-version.txt publish-firmware
+git commit -qm "Firmware v$v (over the air)"
+git pull -q --rebase -X theirs
+git push -q
+echo "Published firmware v$v. The sign installs it within ~30-40 minutes (or at its next reboot)."
