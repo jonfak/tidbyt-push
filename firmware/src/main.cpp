@@ -9,6 +9,8 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <AnimatedGIF.h>
 #include <time.h>
+#include <Fonts/FreeSansBold9pt7b.h>
+#include <Fonts/TomThumb.h>
 
 static const char *DEFAULT_URL = "https://jonfak.github.io/tidbyt-push/";
 static const uint32_t REFRESH_MS = 60 * 1000;
@@ -131,26 +133,83 @@ void setup() {
   lastCheck = millis();
 }
 
-// Draw the time from the board's own clock (synced from the internet).
+// ---- Clock, drawn on the board from internet time ----
+// Big bold time with a blinking colon, the date underneath, and a "sky line"
+// along the bottom: the whole day as a color gradient (night, dawn, day, dusk),
+// bright for the part of the day that's passed, with a sun dot at "now".
+
+struct Sky { float h; uint8_t r, g, b; };
+static const Sky SKY[] = {
+  {0, 10, 15, 60}, {5, 20, 25, 80}, {6.5, 255, 110, 40}, {8, 0, 160, 255}, {16.5, 0, 160, 255},
+  {18, 255, 90, 60}, {19.5, 120, 40, 170}, {21, 10, 15, 60}, {24, 10, 15, 60}};
+
+uint16_t skyColor(float h, float bright) {
+  int i = 0;
+  while (i < 7 && h > SKY[i + 1].h) i++;
+  float k = (h - SKY[i].h) / (SKY[i + 1].h - SKY[i].h);
+  auto mix = [&](uint8_t a, uint8_t b) { return (uint8_t)((a + (b - a) * k) * bright); };
+  return panel->color565(mix(SKY[i].r, SKY[i + 1].r), mix(SKY[i].g, SKY[i + 1].g), mix(SKY[i].b, SKY[i + 1].b));
+}
+
+int clockColonX = -1;  // where the colon goes (-1 until the time is drawn), so it can blink without a full redraw
+
+void drawColon(bool on) {
+  if (clockColonX < 0) return;
+  uint16_t c = on ? panel->color565(255, 255, 255) : 0;
+  panel->fillRect(clockColonX, 6, 2, 2, c);
+  panel->fillRect(clockColonX, 12, 2, 2, c);
+}
+
 void drawClock(const char *tz) {
   setenv("TZ", tz, 1); tzset();
   struct tm t;
   panel->clearScreen();
-  if (!getLocalTime(&t, 100)) { showText("Syncing", "time..."); return; }
-  char hm[6], ap[3], date[12];
-  strftime(hm, sizeof hm, "%I:%M", &t);
-  const char *h = hm[0] == '0' ? hm + 1 : hm;          // 7:20, not 07:20
+  if (!getLocalTime(&t, 100)) { clockColonX = -1; showText("Syncing", "time..."); return; }
+
+  char hh[3], mm[3], ap[3], wd[4], md[8];
+  int h12 = t.tm_hour % 12 == 0 ? 12 : t.tm_hour % 12;
+  snprintf(hh, sizeof hh, "%d", h12);
+  strftime(mm, sizeof mm, "%M", &t);
   strftime(ap, sizeof ap, "%p", &t);
-  strftime(date, sizeof date, "%a %b %e", &t);
-  panel->setTextSize(2);
+  strftime(wd, sizeof wd, "%a", &t);
+  strftime(md, sizeof md, "%b %e", &t);
+  for (char *p = wd; *p; p++) *p = toupper(*p);
+  for (char *p = md; *p; p++) *p = toupper(*p);
+
+  // Time: measure, then center "H:MM" plus a small AM/PM.
+  panel->setFont(&FreeSansBold9pt7b);
+  int16_t x1, y1; uint16_t wh, wm, hgt;
+  panel->getTextBounds(hh, 0, 15, &x1, &y1, &wh, &hgt);
+  panel->getTextBounds(mm, 0, 15, &x1, &y1, &wm, &hgt);
+  int total = wh + 4 + wm + 2 + 7;
+  int x = (64 - total) / 2;
   panel->setTextColor(panel->color565(255, 255, 255));
-  int w = strlen(h) * 12 - 2;
-  panel->setCursor((64 - w - 12) / 2, 3); panel->print(h);
-  panel->setTextSize(1);
-  panel->setTextColor(panel->color565(0, 180, 255));
-  panel->setCursor((64 - w - 12) / 2 + w + 2, 3); panel->print(ap);
-  panel->setTextColor(panel->color565(120, 120, 120));
-  panel->setCursor((64 - (int)strlen(date) * 6) / 2 + 1, 23); panel->print(date);
+  panel->setCursor(x, 15); panel->print(hh);
+  clockColonX = x + wh + 1;
+  drawColon(true);
+  panel->setCursor(x + wh + 4, 15); panel->print(mm);
+
+  panel->setFont(&TomThumb);
+  panel->setTextColor(skyColor(t.tm_hour + t.tm_min / 60.0f, 1.0f));
+  panel->setCursor(x + wh + 4 + wm + 2, 7); panel->print(ap);
+
+  // Date: weekday in the sky's color, the rest dim.
+  int dw = (strlen(wd) + 1 + strlen(md)) * 4 - 1;
+  int dx = (64 - dw) / 2;
+  panel->setTextColor(skyColor(t.tm_hour + t.tm_min / 60.0f, 1.0f));
+  panel->setCursor(dx, 25); panel->print(wd);
+  panel->setTextColor(panel->color565(130, 130, 130));
+  panel->setCursor(dx + (strlen(wd) + 1) * 4, 25); panel->print(md);
+  panel->setFont(nullptr);
+
+  // Sky line: the day left to right; the part that's passed is bright.
+  float nowH = t.tm_hour + t.tm_min / 60.0f;
+  int sun = (int)(nowH / 24.0f * 64);
+  for (int c = 0; c < 64; c++) {
+    float ch = c * 24.0f / 64;
+    panel->drawFastVLine(c, 30, 2, skyColor(ch, c <= sun ? 1.0f : 0.25f));
+  }
+  panel->fillRect(max(0, sun - 1), 28, 2, 4, panel->color565(255, 220, 120));
 }
 
 void loop() {
@@ -166,6 +225,7 @@ void loop() {
       time_t now = time(nullptr);
       int m = now / 60;
       if (m != lastMin) { drawClock(sl.tz); lastMin = m; }
+      drawColon(now % 2 == 0);   // blink once a second; only the colon's pixels change
       delay(200);
     }
   } else {

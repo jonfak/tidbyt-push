@@ -1,118 +1,131 @@
 """
-Fantasy basketball: your ESPN head-to-head matchup, live.
+Fantasy basketball: your ESPN head-to-head matchup as an arena scoreboard.
+
+On each pass the scores count up from last night's totals to the live score,
+the tug-of-war marker slides to where the matchup stands, then a LIVE light
+blinks while it holds.
 
 Config:
-  data=@fantasy.json           scores published from the laptop by ./fantasy-update
-                               (from the local ESPN connector); render-all inlines the file
-  league_id, team_id, season   or: fetch from ESPN directly...
-  espn_s2, swid                ...with login cookies (needed for private leagues)
-  demo=true                    show sample data (for layout checks)
+  data=@fantasy.json   scores published from the laptop by ./fantasy-update
+                       (render-all inlines the file). Shape:
+                       {"period": 11,
+                        "me":       {"team": "Fun Guys", "score": 1098, "yesterday": 839},
+                        "opponent": {"team": "bagel princess", "score": 969, "yesterday": 719}}
+  demo=true            sample data, for layout checks
 """
 
-load("cache.star", "cache")
 load("encoding/json.star", "json")
-load("http.star", "http")
 load("render.star", "render")
 
-API = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/%s/segments/0/leagues/%s?view=mTeam&view=mScoreboard&view=mStatus"
+GREEN = "#2bd47d"
+GREEN_DK = "#0f4d2e"
+RED = "#ff5247"
+RED_DK = "#5a1b17"
+GOLD = "#ffc53d"
+DIM = "#5d6670"
+WHITE = "#ffffff"
 
-GREEN = "#3ddc84"
-RED = "#ff5a4f"
-DIM = "#8a8f98"
+COUNT_FRAMES = 14   # scores count up over ~1.4s
+HOLD_FRAMES = 56    # then hold ~5.6s (the sign loops it to fill its time)
 
-def fetch(cfg):
-    if cfg.get("demo") == "true":
-        return {"me": ("Fun Guys", "FUN", 839.0), "opp": ("bagel princess", "BAGL", 719.0), "period": 11}, None
+def abbrev(name):
+    """'Fun Guys' -> 'FUN', 'bagel princess' -> 'BGL': short words as-is, long ones by consonants."""
+    words = [w for w in name.strip().split(" ") if w]
+    if not words:
+        return "???"
+    w = words[0].upper()
+    if len(w) <= 4:
+        return w
+    skel = w[0] + "".join([c for c in w[1:].elems() if c not in "AEIOU"])
+    return (skel if len(skel) >= 3 else w)[:4]
 
-    if cfg.get("data"):
-        j = json.decode(cfg.get("data"))
-        return {"me": (j["me"]["team"], "", float(j["me"]["score"])),
-                "opp": (j["opponent"]["team"], "", float(j["opponent"]["score"])),
-                "period": j.get("period", 0)}, None
+def ease(t):
+    """Ease-out: fast start, gentle landing."""
+    return 1 - (1 - t) * (1 - t) * (1 - t)
 
-    season, league, team = cfg.get("season", "2027"), cfg.get("league_id", ""), int(cfg.get("team_id", "0"))
-    if not league or not team:
-        return None, "Set league"
-    key = "espn_%s_%s_%d" % (season, league, team)
-    body = cache.get(key)
-    if body == None:
-        headers = {}
-        if cfg.get("espn_s2") and cfg.get("swid"):
-            headers["Cookie"] = "espn_s2=%s; SWID=%s" % (cfg.get("espn_s2"), cfg.get("swid"))
-        resp = http.get(API % (season, league), headers = headers)
-        if resp.status_code == 401:
-            return None, "Login needed"
-        if resp.status_code != 200:
-            return None, "ESPN %d" % resp.status_code
-        body = resp.body()
-        cache.set(key, body, ttl_seconds = 120)
-    d = json.decode(body)
+def tile(text, fg, bg):
+    return render.Box(width = 21, height = 10, color = bg, child = render.Text(text, font = "tb-8", color = fg))
 
-    period = d["status"]["currentMatchupPeriod"]
-    teams = {}
-    for t in d.get("teams", []):
-        name = t.get("name") or ("%s %s" % (t.get("location", ""), t.get("nickname", ""))).strip()
-        teams[int(t["id"])] = (name, t.get("abbrev", name[:4].upper()))
-
-    for m in d.get("schedule", []):
-        if m.get("matchupPeriodId") != period or "away" not in m:
-            continue
-        h, a = m["home"], m["away"]
-        if int(h["teamId"]) != team and int(a["teamId"]) != team:
-            continue
-        me, opp = (h, a) if int(h["teamId"]) == team else (a, h)
-
-        def pts(side):
-            live = side.get("totalPointsLive")
-            return float(live if live != None else side.get("totalPoints", 0))
-
-        mt, ot = teams.get(int(me["teamId"]), ("Me", "ME")), teams.get(int(opp["teamId"]), ("Them", "OPP"))
-        return {"me": (mt[0], mt[1], pts(me)), "opp": (ot[0], ot[1], pts(opp)), "period": period}, None
-    return None, "No matchup"
-
-def fit(name, n):
-    name = name.strip()
-    return name if len(name) <= n else name[:n - 1].strip() + "."
-
-def side(team, color):
+def team_row(name, score, winning, mine):
+    fg = GREEN if mine else RED
+    bg = GREEN_DK if mine else RED_DK
     return render.Row(
         expanded = True,
         main_align = "space_between",
         cross_align = "center",
         children = [
-            render.Text(fit(team[0], 8), font = "tom-thumb", color = "#ddd"),
-            render.Text("%d" % int(team[2]), font = "6x10", color = color),
+            tile(abbrev(name), fg, bg),
+            render.Text("%d" % score, font = "6x10", color = fg if winning else WHITE),
         ],
     )
 
-def main(config):
-    data, err = fetch(config)
-    if err:
-        return render.Root(child = render.Box(child = render.Column(
-            cross_align = "center",
-            children = [render.Text("Fantasy", color = DIM), render.Text(err, color = RED)],
-        )))
+def tug_bar(share, glow):
+    """62px rope: green (you) from the left, red (them) from the right, a gold knot where it stands."""
+    knot = max(1, min(59, int(60 * share)))
+    return render.Row(children = [
+        render.Box(width = knot, height = 3, color = GREEN),
+        render.Box(width = 2, height = 3, color = GOLD if glow else WHITE),
+        render.Box(width = 60 - knot, height = 3, color = RED),
+    ])
 
-    me, opp = data["me"], data["opp"]
-    lead = me[2] - opp[2]
-    total = me[2] + opp[2]
-    share = 0.5 if total <= 0 else me[2] / total
-    bar_me = max(1, min(63, int(64 * share)))
+def footer(lead, tonight, live_on):
+    left = ("UP %d" % lead) if lead > 0 else ("DOWN %d" % -lead) if lead < 0 else "TIED"
+    return render.Row(
+        expanded = True,
+        main_align = "space_between",
+        cross_align = "center",
+        children = [
+            render.Text(left, font = "tom-thumb", color = GREEN if lead > 0 else RED if lead < 0 else GOLD),
+            render.Row(cross_align = "center", children = [
+                render.Text("+%d" % tonight, font = "tom-thumb", color = DIM) if tonight > 0 else render.Box(width = 1, height = 1),
+                render.Box(width = 2, height = 1),
+                render.Circle(diameter = 3, color = RED if live_on else "#3a0d0a"),
+            ]),
+        ],
+    )
 
-    return render.Root(child = render.Padding(pad = (1, 1, 1, 0), child = render.Column(
+def frame(d, t, live_on, glow):
+    me, opp = d["me"], d["opponent"]
+    k = ease(t)
+    ms = int(me["y"] + (me["s"] - me["y"]) * k)
+    os = int(opp["y"] + (opp["s"] - opp["y"]) * k)
+    total = ms + os
+    share = 0.5 if total <= 0 else 0.5 + (ms / total - 0.5) * k   # marker slides out from the middle
+    return render.Padding(pad = (1, 1, 1, 0), child = render.Column(
         expanded = True,
         main_align = "space_between",
         children = [
-            side(me, GREEN if lead >= 0 else "#ffffff"),
-            side(opp, RED if lead < 0 else "#ffffff"),
-            render.Row(children = [
-                render.Box(width = bar_me - 1, height = 2, color = GREEN if lead >= 0 else "#2d6b47"),
-                render.Box(width = 62 - bar_me, height = 2, color = RED if lead < 0 else "#6b2d2a"),
-            ]),
-            render.Text(
-                ("Up %d" % int(lead)) if lead > 0 else ("Down %d" % int(-lead)) if lead < 0 else "Tied",
-                font = "tom-thumb",
-                color = GREEN if lead > 0 else RED if lead < 0 else DIM,
-            ),
+            team_row(me["team"], ms, ms >= os, True),
+            team_row(opp["team"], os, os > ms, False),
+            tug_bar(share, glow),
+            footer(int(me["s"] - opp["s"]), int(me["s"] - me["y"]), live_on),
         ],
-    )))
+    ))
+
+def load_data(config):
+    if config.get("demo") == "true":
+        raw = {"me": {"team": "Fun Guys", "score": 1098, "yesterday": 839},
+               "opponent": {"team": "bagel princess", "score": 969, "yesterday": 719}}
+    elif config.get("data"):
+        raw = json.decode(config.get("data"))
+    else:
+        return None
+
+    def side(x):
+        s = float(x.get("score", 0))
+        return {"team": x.get("team", "?"), "s": s, "y": float(x.get("yesterday", s))}
+
+    return {"me": side(raw["me"]), "opponent": side(raw["opponent"])}
+
+def main(config):
+    d = load_data(config)
+    if d == None:
+        return render.Root(child = render.Box(child = render.Text("No scores", color = RED)))
+
+    frames = []
+    for i in range(COUNT_FRAMES):
+        frames.append(frame(d, (i + 1) / COUNT_FRAMES, False, False))
+    for i in range(HOLD_FRAMES):
+        frames.append(frame(d, 1.0, (i // 5) % 2 == 0, (i // 3) % 2 == 0))
+
+    return render.Root(delay = 100, show_full_animation = True, child = render.Animation(children = frames))
