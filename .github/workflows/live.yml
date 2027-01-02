@@ -4,7 +4,7 @@ on:
     - cron: "7,22,37,52 * * * *"   # every 15 min, off the busy :00/:30 marks
   workflow_dispatch:
   push:                      # re-render right after the playlist or an app changes
-    paths: ["playlist.conf", "apps/**", "fantasy.json", "inbox/**"]
+    paths: ["playlist.conf", "apps/**", "fantasy.json", "inbox/**", "boards/**"]
 permissions:
   contents: write
 concurrency: render
@@ -17,16 +17,29 @@ jobs:
         run: |
           curl -sL https://github.com/tronbyt/pixlet/releases/download/v0.56.0/pixlet_v0.56.0_linux-amd64.tar.gz | tar xz pixlet
           sudo mv pixlet /usr/local/bin/
-      - name: Apply a rotation saved from the manager
-        # The manager (no token) saves by committing inbox/<time>.conf through GitHub's own
-        # new-file page. The newest one becomes playlist.conf; the inbox is then emptied.
+      - name: Apply rotations saved from the manager
+        # The manager saves by committing inbox/<board>__<time>.conf (or .match) through
+        # GitHub's own new-file page. The newest save per board is applied; the inbox is emptied.
+        #   <board>__<time>.conf   -> that board's playlist.conf (and it stops matching)
+        #   <board>__<time>.match  -> that board's match file (empty = its own rotation)
+        # Old saves without a board name (<time>.conf) belong to the main "desk" board.
         run: |
-          newest=$(ls inbox/*.conf 2>/dev/null | sort | tail -1 || true)
-          if [ -n "$newest" ]; then
-            cp "$newest" playlist.conf
-            git rm -q -r inbox
-            echo "Applied $newest"
-          fi
+          shopt -s nullglob
+          files=(inbox/*)
+          [ ${#files[@]} -eq 0 ] && exit 0
+          for f in $(printf '%s\n' "${files[@]}" | sort); do      # oldest first, so the newest wins
+            base=$(basename "$f"); ext="${base##*.}"
+            case "$base" in *__*) board="${base%%__*}";; *) board=desk;; esac
+            case "$board" in *[!a-z0-9-]*|"") echo "skip $base"; continue;; esac
+            dir=$([ "$board" = desk ] && echo . || echo "boards/$board")
+            mkdir -p "$dir"
+            if [ "$ext" = conf ]; then cp "$f" "$dir/playlist.conf"; rm -f "$dir/match"
+            elif [ "$ext" = match ] && [ "$board" != desk ]; then
+              if [ -s "$f" ]; then cp "$f" "$dir/match"; else rm -f "$dir/match"; fi
+            fi
+            echo "applied $base to $board"
+          done
+          git rm -q -r inbox
       - name: Render and publish
         env:
           TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
@@ -36,7 +49,7 @@ jobs:
           ./render-all
           git config user.name "tidbyt-bot"
           git config user.email "tidbyt-bot@users.noreply.github.com"
-          git add -A playlist.txt frames playlist.conf
+          git add -A playlist.txt frames playlist.conf boards
           git commit -qm "refresh" || exit 0
           for i in 1 2 3; do   # someone may have pushed meanwhile: rebase onto it, keep our images
             git push -q && exit 0

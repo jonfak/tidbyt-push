@@ -1,35 +1,60 @@
 #!/bin/bash
-# Renders every app in playlist.conf to frames/N.gif and writes playlist.txt,
-# which the board reads: one "<file> <seconds>" line per app.
+# Renders every board's rotation.
+#   Main board ("desk"):  playlist.conf          -> frames/N.gif + playlist.txt
+#   Other boards:         boards/<id>/playlist.conf -> boards/<id>/frames/N.gif + playlist.txt
+# A board with a boards/<id>/match file (containing another board's id, e.g. "desk")
+# shows exactly what that board shows: its playlist.txt just points at the other's images.
+# Each board reads its own playlist.txt: one "<file> <seconds>" line per app.
 set -uo pipefail
 cd "$(dirname "$0")"
 : "${TOMTOM_KEY:=}" "${ESPN_S2:=}" "${ESPN_SWID:=}"   # empty unless the secrets are set
-rm -rf frames && mkdir frames
-out="# $(date -u +%s)"$'\n'
-# Every app line gets frames/<i>.gif (hidden "# " lines too, as previews for
-# the manager page); only shown apps go into playlist.txt.
-i=0 n=0
-while IFS= read -r line; do
-  shown=1
-  if [[ "$line" =~ ^#[[:space:]]*([0-9]+[[:space:]]+apps/.*)$ ]]; then line="${BASH_REMATCH[1]}"; shown=0
-  elif [[ -z "${line// }" || "$line" == \#* ]]; then continue; fi
-  eval "set -- $line"            # our own file: allows quoted JSON and ${SECRETS}
-  secs=$1 app=$2; shift 2
-  args=(); for a in "$@"; do                     # key=@file  ->  key=<contents of file>
-    if [[ "$a" == *=@* ]]; then f="${a#*=@}"; args+=("${a%%=@*}=$(cat "$f" 2>/dev/null || echo '{}')"); else args+=("$a"); fi
-  done; set -- "${args[@]+"${args[@]}"}"
-  if pixlet render "$app" "$@" --format gif -o "frames/$i.gif" >/dev/null 2>frames/err.txt; then
-    entry="frames/$i.gif"
-    if [[ "$app" == "apps/clock" ]]; then   # the board draws the clock itself, live
-      tz="America/Los_Angeles"; for a in "$@"; do [[ "$a" == tz=* ]] && tz="${a#tz=}"; done
-      entry="clock:$(tail -1 "/usr/share/zoneinfo/$tz")"
+
+dir_of() { [[ "$1" == desk ]] && echo "." || echo "boards/$1"; }
+
+render_board() {   # render_board <dir>   (dir holds playlist.conf; frames/ and playlist.txt go there)
+  local dir=$1 out i=0 n=0 line shown secs app entry tz a f
+  rm -rf "$dir/frames" && mkdir -p "$dir/frames"
+  out="# $(date -u +%s)"$'\n'
+  # Every app line gets frames/<i>.gif (hidden "# " lines too, as previews for
+  # the manager page); only shown apps go into playlist.txt.
+  while IFS= read -r line; do
+    shown=1
+    if [[ "$line" =~ ^#[[:space:]]*([0-9]+[[:space:]]+apps/.*)$ ]]; then line="${BASH_REMATCH[1]}"; shown=0
+    elif [[ -z "${line// }" || "$line" == \#* ]]; then continue; fi
+    eval "set -- $line"            # our own file: allows quoted JSON and ${SECRETS}
+    secs=$1 app=$2; shift 2
+    local args=(); for a in "$@"; do                     # key=@file  ->  key=<contents of file>
+      if [[ "$a" == *=@* ]]; then f="${a#*=@}"; args+=("${a%%=@*}=$(cat "$f" 2>/dev/null || echo '{}')"); else args+=("$a"); fi
+    done; set -- "${args[@]+"${args[@]}"}"
+    if pixlet render "$app" "$@" --format gif -o "$dir/frames/$i.gif" >/dev/null 2>"$dir/frames/err.txt"; then
+      entry="frames/$i.gif"
+      if [[ "$app" == "apps/clock" ]]; then   # the board draws the clock itself, live
+        tz="America/Los_Angeles"; for a in "$@"; do [[ "$a" == tz=* ]] && tz="${a#tz=}"; done
+        entry="clock:$(tail -1 "/usr/share/zoneinfo/$tz")"
+      fi
+      [[ $shown == 1 ]] && { out+="$entry $secs"$'\n'; n=$((n+1)); }
+    else
+      echo "skipped $app ($dir): $(head -1 "$dir/frames/err.txt")" >&2
     fi
-    [[ $shown == 1 ]] && { out+="$entry $secs"$'\n'; n=$((n+1)); }
-  else
-    echo "skipped $app: $(head -1 frames/err.txt)" >&2
-  fi
-  i=$((i+1))
-done < playlist.conf
-rm -f frames/err.txt
-printf '%s' "$out" > playlist.txt
-echo "rendered $n apps"
+    i=$((i+1))
+  done < "$dir/playlist.conf"
+  rm -f "$dir/frames/err.txt"
+  printf '%s' "$out" > "$dir/playlist.txt"
+  echo "rendered $n apps for ${dir#boards/}"
+}
+
+render_board .
+for conf in boards/*/playlist.conf; do
+  [[ -e "$conf" ]] || continue
+  d=$(dirname "$conf")
+  [[ -s "$d/match" ]] || render_board "$d"
+done
+
+# Matching boards: same lines as the board they follow, with image paths from the site root.
+for m in boards/*/match; do
+  [[ -s "$m" ]] || continue
+  d=$(dirname "$m"); src=$(dir_of "$(tr -d '[:space:]' < "$m")")
+  rm -rf "$d/frames"
+  sed -E "s#^frames/#/${src#./}/frames/#; s#^/\./#/#; s#^//#/#" "$src/playlist.txt" > "$d/playlist.txt"
+  echo "${d#boards/} matches $(tr -d '[:space:]' < "$m")"
+done

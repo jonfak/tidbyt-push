@@ -4,14 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 # 1. Save your edits (apps, playlist, settings) so pulling can't trip over them.
-git add -A apps playlist.conf apps.json manage.html render-all push fantasy-update 2>/dev/null || true
+git add -A apps boards playlist.conf apps.json boards.json manage.html render-all push fantasy-update 2>/dev/null || true
 git commit -qm "update apps/playlist" || true
 # 2. Catch up with GitHub's refresh commits; drop our stale renders first.
-git checkout -q -- frames playlist.txt 2>/dev/null || true
+git checkout -q -- frames playlist.txt boards 2>/dev/null || true
 git pull -q --rebase -X theirs
 # 3. Render and publish.
 ./render-all
-git add -A playlist.txt frames
+git add -A playlist.txt frames boards
 git commit -qm "update playlist" || true
 git push -q
 echo "Published. The board picks it up within ~10 minutes."
