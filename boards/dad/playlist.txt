@@ -1,8 +1,3 @@
-# 1798869406
-clock:PST8PDT,M3.2.0,M11.1.0 8
-/frames/1.gif 10
-/frames/3.gif 10
-/frames/4.gif 6
-/frames/5.gif 8
-/frames/6.gif 8
-/frames/7.gif 8
+# 1798869810
+frames/0.gif 6
+clock:EST5EDT,M3.2.0,M11.1.0 8
