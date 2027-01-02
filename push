@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 app="${1:?usage: ./push apps/<name> [key=value ...]}"; shift
 pixlet render "$app" "$@" -o frame.webp
-git add frame.webp
+pixlet render "$app" "$@" --gif -o frame.gif
+git add frame.webp frame.gif
 git commit -qm "push $(basename "$app")" || { echo "No change."; exit 0; }
 git push -q
 echo "Pushed. The board will show it within ~10 minutes (GitHub Pages cache)."
