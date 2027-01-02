@@ -1,12 +1,17 @@
 #!/bin/bash
 # ./push   render every app in playlist.conf and publish the rotation.
-# GitHub also re-renders it about every 10 minutes so live apps stay current.
+# GitHub also re-renders whenever the playlist, an app or the scores change.
 set -euo pipefail
 cd "$(dirname "$0")"
-git pull -q --rebase -X theirs   # take in GitHub's refresh commits first
+# 1. Save your edits (apps, playlist, settings) so pulling can't trip over them.
+git add -A apps playlist.conf apps.json manage.html render-all push fantasy-update 2>/dev/null || true
+git commit -qm "update apps/playlist" || true
+# 2. Catch up with GitHub's refresh commits; drop our stale renders first.
+git checkout -q -- frames playlist.txt 2>/dev/null || true
+git pull -q --rebase -X theirs
+# 3. Render and publish.
 ./render-all
-git add -A playlist.conf playlist.txt frames apps
-git rm -q --cached --ignore-unmatch frame.webp frame.gif live.txt
-git commit -qm "update playlist" || { echo "No change."; exit 0; }
+git add -A playlist.txt frames
+git commit -qm "update playlist" || true
 git push -q
 echo "Published. The board picks it up within ~10 minutes."

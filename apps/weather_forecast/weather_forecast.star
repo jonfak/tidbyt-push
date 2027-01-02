@@ -153,61 +153,51 @@ def day_label_short(i, date_str):
     return t.format("Mon").upper()
 
 def build_today_card(day):
+    """Left 40px: label, big current temp, then high / low. Right: the icon. Nothing overlaps."""
     icon_code = day["current_code"] if day["current_code"] != None else day["code"]
     icon = weather_icon(icon_code, "big")
 
-    header_children = [
-        render.Text(day["label"], font = "tom-thumb", color = DIM_COLOR),
-    ]
+    left = [render.Text(day["label"], font = "tom-thumb", color = DIM_COLOR)]
     if day["current"] != None:
-        header_children.append(render.Text(
-            "%d°%s" % (day["current"], day["unit"]),
-            font = "tom-thumb",
-            color = TEXT_COLOR,
-        ))
-
-    hi_lo = build_hi_lo_row(day)
+        left.append(render.Text("%d°" % day["current"], font = "6x13", color = TEXT_COLOR))
+    else:
+        left.append(render.Box(width = 1, height = 13))
+    left.append(build_hi_lo_row(day))
 
     return render.Stack(
         children = [
             render.Box(width = WIDTH, height = HEIGHT, color = BG_COLOR),
             render.Padding(
-                pad = (2, 1, 2, 1),
-                child = render.Column(
-                    expanded = True,
-                    main_align = "space_between",
-                    children = [
-                        render.Row(
-                            expanded = True,
-                            main_align = "space_between",
-                            children = header_children,
-                        ),
-                        render.Box(height = 1),
-                        hi_lo,
-                    ],
+                pad = (2, 1, 0, 1),
+                child = render.Box(
+                    width = WIDTH - BIG_ICON_W - 4,
+                    height = HEIGHT - 2,
+                    child = render.Column(
+                        expanded = True,
+                        main_align = "space_between",
+                        cross_align = "start",
+                        children = left,
+                    ),
                 ),
             ),
             render.Padding(
-                pad = (WIDTH - BIG_ICON_W - 2, 7, 0, 0),
+                pad = (WIDTH - BIG_ICON_W - 1, (HEIGHT - BIG_ICON_H) // 2 + 1, 0, 0),
                 child = icon,
             ),
         ],
     )
 
 def build_hi_lo_row(day):
+    """High and low for today, e.g. '62° / 50°' in red and blue."""
     if day["high"] == None or day["low"] == None:
         return render.Text("")
 
     return render.Row(
-        expanded = True,
-        main_align = "center",
         cross_align = "center",
         children = [
-            render.Text("H:", font = "tom-thumb", color = DIM_COLOR),
-            render.Text("%d°" % day["high"], font = "tom-thumb", color = HIGH_COLOR),
-            render.Box(width = 4, height = 1),
-            render.Text("L:", font = "tom-thumb", color = DIM_COLOR),
-            render.Text("%d°" % day["low"], font = "tom-thumb", color = LOW_COLOR),
+            render.Text("%d°" % day["high"], font = "tb-8", color = HIGH_COLOR),
+            render.Text("/", font = "tb-8", color = DIM_COLOR),
+            render.Text("%d°" % day["low"], font = "tb-8", color = LOW_COLOR),
         ],
     )
 
