@@ -1,25 +1,11 @@
 #!/bin/bash
-# Usage:
-#   ./push apps/message msg="Hi"            show it once (fixed content)
-#   ./push --live apps/clock tz=America/Los_Angeles
-#                                           keep it current: GitHub re-renders it every ~10 min
-#   ./push --stop-live                      stop the automatic re-rendering
+# ./push   render every app in playlist.conf and publish the rotation.
+# GitHub also re-renders it about every 10 minutes so live apps stay current.
 set -euo pipefail
 cd "$(dirname "$0")"
-live=0
-if [[ "${1:-}" == "--stop-live" ]]; then
-  git rm -q --ignore-unmatch live.txt
-  git commit -qm "stop live app" && git push -q && echo "Live updates stopped."; exit 0
-fi
-if [[ "${1:-}" == "--live" ]]; then live=1; shift; fi
-app="${1:?usage: ./push [--live] apps/<name> [key=value ...]}"; shift
-pixlet render "$app" "$@" -o frame.webp
-pixlet render "$app" "$@" --gif -o frame.gif
-if [[ $live == 1 ]]; then printf '%s\n' "$app" "$@" > live.txt; git add live.txt
-else git rm -q --ignore-unmatch live.txt; fi
-git add frame.webp frame.gif
-git commit -qm "push $(basename "$app")" || { echo "No change."; exit 0; }
+./render-all
+git add -A playlist.conf playlist.txt frames apps
+git rm -q --cached --ignore-unmatch frame.webp frame.gif live.txt
+git commit -qm "update playlist" || { echo "No change."; exit 0; }
 git push -q
-echo "Pushed. The board will show it within ~10 minutes."
-[[ $live == 1 ]] && echo "Live: GitHub will re-render it about every 10 minutes."
-true
+echo "Published. The board picks it up within ~10 minutes."

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Renders every app in playlist.conf to frames/N.gif and writes playlist.txt,
+# which the board reads: one "<file> <seconds>" line per app.
+set -uo pipefail
+cd "$(dirname "$0")"
+rm -rf frames && mkdir frames
+out="# $(date -u +%s)"$'\n'
+n=0
+while IFS= read -r line; do
+  [[ -z "${line// }" || "$line" == \#* ]] && continue
+  eval "set -- $line"            # our own file: allows quoted JSON and ${SECRETS}
+  secs=$1 app=$2; shift 2
+  if pixlet render "$app" "$@" --gif -o "frames/$n.gif" >/dev/null 2>frames/err.txt; then
+    out+="frames/$n.gif $secs"$'\n'; n=$((n+1))
+  else
+    echo "skipped $app: $(head -1 frames/err.txt)" >&2
+  fi
+done < playlist.conf
+rm -f frames/err.txt
+printf '%s' "$out" > playlist.txt
+echo "rendered $n apps"

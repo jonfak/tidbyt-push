@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidbyt apps</title>
+<style>
+  :root { --bg:#0e0f12; --card:#181a20; --line:#2a2d36; --text:#e8e9ed; --dim:#8b8f9a; --accent:#27d3ff; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system, system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--dim); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:10px; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .slide.off { opacity:.45; }
+  .slide .name { font-weight:600; flex:1; min-width:0; }
+  .slide select { flex:1; }
+  .slide textarea { width:100%; margin-top:10px; min-height:44px; resize:vertical; font:12px ui-monospace, monospace; }
+  input, select, textarea { background:#0b0c0f; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
+  input.secs { width:64px; text-align:right; }
+  button { background:#242732; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--dim); }
+  button.icon { padding:6px 9px; }
+  button.primary { background:var(--accent); color:#001318; border:0; font-weight:600; }
+  button.danger { color:var(--bad); }
+  .bar { display:flex; gap:10px; margin-top:16px; align-items:center; flex-wrap:wrap; }
+  #status { color:var(--dim); font-size:13px; }
+  #status.err { color:var(--bad); }
+  .total { margin-left:auto; color:var(--dim); font-size:13px; }
+  label.chk { display:flex; gap:6px; align-items:center; color:var(--dim); font-size:13px; }
+  details { margin-top:28px; color:var(--dim); }
+  details input { width:100%; margin:8px 0; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tidbyt apps</h1>
+  <p class="sub">The board rotates through these in order. Saving updates the board within about 10 minutes.</p>
+
+  <div id="login" class="card" hidden>
+    <p style="margin-top:0">To save changes, this page needs a GitHub access token that can edit <b>jonfak/tidbyt-push</b>. It stays in this browser only.</p>
+    <ol style="color:var(--dim);padding-left:18px">
+      <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → new fine-grained token</a>.</li>
+      <li>Repository access: <b>Only select repositories → tidbyt-push</b>.</li>
+      <li>Permissions: <b>Contents → Read and write</b>. Generate, then paste it below.</li>
+    </ol>
+    <div class="row"><input id="token" type="password" placeholder="github_pat_…" style="flex:1" autocomplete="off"><button class="primary" id="saveToken">Continue</button></div>
+  </div>
+
+  <div id="app" hidden>
+    <div id="list"></div>
+    <div class="bar">
+      <button id="add">+ Add app</button>
+      <button class="primary" id="save">Save to board</button>
+      <span id="status"></span>
+      <span class="total" id="total"></span>
+    </div>
+    <details>
+      <summary>Settings</summary>
+      <button class="danger" id="logout" style="margin-top:8px">Forget my token on this device</button>
+    </details>
+  </div>
+</main>
+
+<script>
+const REPO = "jonfak/tidbyt-push", FILE = "playlist.conf", API = "https://api.github.com/repos/" + REPO;
+const $ = s => document.querySelector(s);
+let token = localStorage.getItem("tidbyt_token") || "";
+let header = [], slides = [], sha = null, apps = [];
+
+function status(msg, err) { const el = $("#status"); el.textContent = msg; el.className = err ? "err" : ""; }
+async function gh(path, opts = {}) {
+  const r = await fetch(API + path, { ...opts, headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", ...(opts.headers || {}) } });
+  if (!r.ok) throw new Error(r.status === 401 ? "Token was rejected. Check it and try again." : r.status === 409 ? "The playlist changed elsewhere. Reload and try again." : "GitHub error " + r.status);
+  return r.json();
+}
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), c => c.charCodeAt(0)));
+const b64enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+
+// A slide line: "<secs> <app> [args]". Disabled slides are the same line behind "# ".
+const SLIDE = /^(#\s*)?(\d+)\s+(apps\/\S+)\s*(.*)$/;
+function parse(text) {
+  header = []; slides = [];
+  for (const line of text.split("\n")) {
+    const m = line.match(SLIDE);
+    if (m) slides.push({ on: !m[1], secs: +m[2], app: m[3], args: m[4] });
+    else if (!slides.length && line.trim()) header.push(line);
+  }
+}
+function serialize() {
+  const w = Math.max(...apps.map(a => a.length), 10);
+  return header.join("\n") + "\n\n" + slides.map(s =>
+    (s.on ? "" : "# ") + String(s.secs).padEnd(4) + s.app.padEnd(w + 2) + s.args.trim()).join("\n") + "\n";
+}
+
+function render() {
+  const list = $("#list"); list.innerHTML = "";
+  slides.forEach((s, i) => {
+    const el = document.createElement("div");
+    el.className = "card slide" + (s.on ? "" : " off");
+    const opts = [...new Set([...apps, s.app])].map(a => `<option ${a === s.app ? "selected" : ""}>${a}</option>`).join("");
+    el.innerHTML = `
+      <div class="row">
+        <select data-k="app">${opts}</select>
+        <input class="secs" type="number" min="2" max="120" value="${s.secs}" data-k="secs" title="Seconds on screen"><span style="color:var(--dim)">s</span>
+      </div>
+      <textarea data-k="args" placeholder="settings, e.g. msg=&quot;Hi&quot;" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px">
+        <label class="chk"><input type="checkbox" data-k="on" ${s.on ? "checked" : ""}> Show</label>
+        <span style="flex:1"></span>
+        <button class="icon" data-act="up" ${i ? "" : "disabled"} title="Move up">↑</button>
+        <button class="icon" data-act="down" ${i < slides.length - 1 ? "" : "disabled"} title="Move down">↓</button>
+        <button class="icon danger" data-act="del" title="Remove">✕</button>
+      </div>`;
+    el.querySelector("textarea").value = s.args;
+    el.addEventListener("input", e => {
+      const k = e.target.dataset.k; if (!k) return;
+      s[k] = k === "on" ? e.target.checked : k === "secs" ? Math.max(2, +e.target.value || 8) : e.target.value;
+      if (k === "on") el.classList.toggle("off", !s.on);
+      dirty();
+    });
+    el.addEventListener("click", e => {
+      const a = e.target.dataset.act; if (!a) return;
+      if (a === "del") slides.splice(i, 1);
+      else { const j = a === "up" ? i - 1 : i + 1; [slides[i], slides[j]] = [slides[j], slides[i]]; }
+      dirty(); render();
+    });
+    list.appendChild(el);
+  });
+  const secs = slides.filter(s => s.on).reduce((t, s) => t + s.secs, 0);
+  $("#total").textContent = `${slides.filter(s => s.on).length} showing · ${secs}s per loop`;
+}
+function dirty() { status("Unsaved changes"); const secs = slides.filter(s => s.on).reduce((t, s) => t + s.secs, 0); $("#total").textContent = `${slides.filter(s => s.on).length} showing · ${secs}s per loop`; }
+
+async function load() {
+  status("Loading…");
+  const [file, dir] = await Promise.all([gh("/contents/" + FILE), gh("/contents/apps")]);
+  sha = file.sha; apps = dir.filter(d => d.type === "dir").map(d => "apps/" + d.name);
+  parse(b64dec(file.content)); render(); status("");
+}
+async function save() {
+  $("#save").disabled = true; status("Saving…");
+  try {
+    const r = await gh("/contents/" + FILE, { method: "PUT", body: JSON.stringify({ message: "Update playlist from manager", content: b64enc(serialize()), sha }) });
+    sha = r.content.sha; status("Saved. The board updates within about 10 minutes.");
+  } catch (e) { status(e.message, true); }
+  $("#save").disabled = false;
+}
+
+async function start() {
+  $("#login").hidden = !!token; $("#app").hidden = !token;
+  if (!token) return;
+  try { await load(); } catch (e) { status(e.message, true); if (/rejected/.test(e.message)) { localStorage.removeItem("tidbyt_token"); token = ""; start(); } }
+}
+$("#saveToken").onclick = () => { token = $("#token").value.trim(); if (token) { localStorage.setItem("tidbyt_token", token); start(); } };
+$("#logout").onclick = () => { localStorage.removeItem("tidbyt_token"); token = ""; start(); };
+$("#add").onclick = () => { slides.push({ on: true, secs: 8, app: apps[0] || "apps/message", args: "" }); dirty(); render(); };
+$("#save").onclick = save;
+window.addEventListener("beforeunload", e => { if ($("#status").textContent === "Unsaved changes") e.preventDefault(); });
+start();
+</script>
+</body>
+</html>

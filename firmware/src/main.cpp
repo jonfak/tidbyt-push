@@ -9,7 +9,7 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <AnimatedGIF.h>
 
-static const char *DEFAULT_URL = "https://jonfak.github.io/tidbyt-push/frame.gif";
+static const char *DEFAULT_URL = "https://jonfak.github.io/tidbyt-push/";
 static const uint32_t REFRESH_MS = 60 * 1000;
 
 // Pin map read from the board's own boot log (Tidbyt Gen 1, FM6124 panel).
@@ -19,8 +19,10 @@ MatrixPanel_I2S_DMA *panel;
 AnimatedGIF gif;
 Preferences prefs;
 String imageUrl;
-uint8_t *gifBuf = nullptr;
-size_t gifLen = 0;
+struct Slide { uint8_t *buf; size_t len; uint32_t secs; };
+static const int MAX_SLIDES = 16;
+Slide slides[MAX_SLIDES];
+int slideCount = 0, current = 0;
 String lastEtag;
 uint32_t lastCheck = 0;
 
@@ -43,33 +45,55 @@ void drawLine(GIFDRAW *d) {
   }
 }
 
-// Download the image; returns true if a new one replaced the old.
-bool fetch() {
+// GET a URL into a new PSRAM buffer. Returns HTTP code; 304 = unchanged.
+int download(const String &url, uint8_t **out, size_t *outLen, const char *etag = nullptr, String *newEtag = nullptr) {
   WiFiClientSecure tls; tls.setInsecure();
   HTTPClient http;
-  http.begin(tls, imageUrl);
+  http.begin(tls, url);
   const char *keys[] = {"ETag"}; http.collectHeaders(keys, 1);
-  if (lastEtag.length()) http.addHeader("If-None-Match", lastEtag);
+  if (etag && *etag) http.addHeader("If-None-Match", etag);
   int code = http.GET();
-  if (code != 200) { Serial.printf("fetch %s -> %d\n", imageUrl.c_str(), code); http.end(); return false; }
+  if (code != 200) { http.end(); return code; }
   int len = http.getSize();
-  if (len <= 0 || len > 300000) { Serial.printf("bad size %d\n", len); http.end(); return false; }
-  uint8_t *buf = (uint8_t *)ps_malloc(len);
-  if (!buf) buf = (uint8_t *)malloc(len);
-  if (!buf) { http.end(); return false; }
+  if (len <= 0 || len > 400000) { http.end(); return -2; }
+  uint8_t *buf = (uint8_t *)ps_malloc(len + 1);
+  if (!buf) buf = (uint8_t *)malloc(len + 1);
+  if (!buf) { http.end(); return -3; }
   WiFiClient *st = http.getStreamPtr();
   size_t got = 0; uint32_t t0 = millis();
-  while (got < (size_t)len && millis() - t0 < 15000) {
+  while (got < (size_t)len && millis() - t0 < 20000) {
     int n = st->readBytes(buf + got, len - got);
     if (n > 0) got += n;
   }
-  lastEtag = http.header("ETag");
+  if (newEtag) *newEtag = http.header("ETag");
   http.end();
-  if (got != (size_t)len) { free(buf); return false; }
-  if (gifBuf) { gif.close(); free(gifBuf); }
-  gifBuf = buf; gifLen = len;
-  Serial.printf("new image: %u bytes\n", (unsigned)len);
-  return true;
+  if (got != (size_t)len) { free(buf); return -4; }
+  buf[len] = 0;
+  *out = buf; *outLen = len;
+  return 200;
+}
+
+// Check playlist.txt; if it changed, download every slide and swap them in.
+void refresh() {
+  uint8_t *pl; size_t plLen; String etag;
+  int code = download(imageUrl + "playlist.txt", &pl, &plLen, lastEtag.c_str(), &etag);
+  if (code != 200) { if (code != 304) Serial.printf("playlist -> %d\n", code); return; }
+  Slide fresh[MAX_SLIDES]; int n = 0;
+  char *save; char *line = strtok_r((char *)pl, "\n", &save);
+  for (; line && n < MAX_SLIDES; line = strtok_r(nullptr, "\n", &save)) {
+    if (line[0] == '#' || !line[0]) continue;
+    char file[64]; unsigned secs = 8;
+    if (sscanf(line, "%63s %u", file, &secs) < 1) continue;
+    Slide s{nullptr, 0, secs ? secs : 8};
+    int c = download(imageUrl + file, &s.buf, &s.len);
+    if (c == 200) fresh[n++] = s; else Serial.printf("%s -> %d\n", file, c);
+  }
+  free(pl);
+  if (!n) return;  // keep showing the old set
+  for (int i = 0; i < slideCount; i++) free(slides[i].buf);
+  memcpy(slides, fresh, sizeof(Slide) * n);
+  slideCount = n; current = 0; lastEtag = etag;
+  Serial.printf("playlist: %d apps\n", n);
 }
 
 void setup() {
@@ -83,10 +107,12 @@ void setup() {
 
   prefs.begin("tidbyt");
   imageUrl = prefs.getString("url", DEFAULT_URL);
+  if (imageUrl.endsWith(".gif") || imageUrl.endsWith(".webp")) { imageUrl = DEFAULT_URL; prefs.putString("url", imageUrl); }  // old single-image setting
+  if (!imageUrl.endsWith("/")) imageUrl += "/";
 
   showText("Wi-Fi...", "");
   WiFiManager wm;
-  WiFiManagerParameter urlParam("url", "Image URL (.gif)", imageUrl.c_str(), 200);
+  WiFiManagerParameter urlParam("url", "Playlist base URL", imageUrl.c_str(), 200);
   wm.addParameter(&urlParam);
   wm.setAPCallback([](WiFiManager *) { showText("Join Wi-Fi", "TIDBYT-SETUP"); });
   wm.setConfigPortalTimeout(0);
@@ -98,15 +124,21 @@ void setup() {
   Serial.printf("connected, url=%s\n", imageUrl.c_str());
   showText("Loading", "");
   gif.begin(LITTLE_ENDIAN_PIXELS);
-  fetch();
+  refresh();
   lastCheck = millis();
 }
 
 void loop() {
-  if (millis() - lastCheck > REFRESH_MS) { lastCheck = millis(); fetch(); }
-  if (!gifBuf) { delay(1000); return; }
-  if (gif.open(gifBuf, gifLen, drawLine)) {
-    while (gif.playFrame(true, nullptr)) {}
+  if (millis() - lastCheck > REFRESH_MS) { lastCheck = millis(); refresh(); }
+  if (!slideCount) { delay(1000); return; }
+  Slide &sl = slides[current % slideCount];
+  uint32_t until = millis() + sl.secs * 1000;
+  // Loop this app's animation until its time is up (always finish one pass).
+  do {
+    if (!gif.open(sl.buf, sl.len, drawLine)) break;
+    panel->clearScreen();
+    while (gif.playFrame(true, nullptr) && millis() < until) {}
     gif.close();
-  }
+  } while (millis() < until);
+  current = (current + 1) % slideCount;
 }
