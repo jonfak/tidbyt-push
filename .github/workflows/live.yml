@@ -4,7 +4,7 @@ on:
     - cron: "7,22,37,52 * * * *"   # every 15 min, off the busy :00/:30 marks
   workflow_dispatch:
   push:                      # re-render right after the playlist or an app changes
-    paths: ["playlist.conf", "apps/**", "fantasy.json"]
+    paths: ["playlist.conf", "apps/**", "fantasy.json", "inbox/**"]
 permissions:
   contents: write
 concurrency: render
@@ -17,6 +17,16 @@ jobs:
         run: |
           curl -sL https://github.com/tronbyt/pixlet/releases/download/v0.56.0/pixlet_v0.56.0_linux-amd64.tar.gz | tar xz pixlet
           sudo mv pixlet /usr/local/bin/
+      - name: Apply a rotation saved from the manager
+        # The manager (no token) saves by committing inbox/<time>.conf through GitHub's own
+        # new-file page. The newest one becomes playlist.conf; the inbox is then emptied.
+        run: |
+          newest=$(ls inbox/*.conf 2>/dev/null | sort | tail -1 || true)
+          if [ -n "$newest" ]; then
+            cp "$newest" playlist.conf
+            git rm -q -r inbox
+            echo "Applied $newest"
+          fi
       - name: Render and publish
         env:
           TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
@@ -26,7 +36,7 @@ jobs:
           ./render-all
           git config user.name "tidbyt-bot"
           git config user.email "tidbyt-bot@users.noreply.github.com"
-          git add -A playlist.txt frames
+          git add -A playlist.txt frames playlist.conf
           git commit -qm "refresh" || exit 0
           for i in 1 2 3; do   # someone may have pushed meanwhile: rebase onto it, keep our images
             git push -q && exit 0

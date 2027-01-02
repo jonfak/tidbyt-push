@@ -146,7 +146,7 @@
     <div class="strip" id="strip"></div>
     <div id="panel"></div>
     <p class="toast" id="toast"></p>
-    <p class="foot">Saved changes reach the sign in about 10 minutes. <button id="logout">Disconnect this device</button></p>
+    <p class="foot"><span id="saveMode"></span> Saved changes reach the sign in about 10 minutes. <button id="logout">Disconnect this device</button></p>
   </div>
 </main>
 
@@ -167,7 +167,9 @@ let header = [], slides = [], saved = "", sha = null, apps = [], meta = {}, sel 
 
 /* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
-  const r = await fetch(API + path, { ...opts, headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", ...(opts.headers || {}) } });
+  const auth = token ? { Authorization: "Bearer " + token } : {};
+  const r = await fetch(API + path, { ...opts, headers: { ...auth, Accept: "application/vnd.github+json", ...(opts.headers || {}) } });
+  if (r.status === 403 && !token) throw new Error("GitHub is busy for a minute (too many page loads). Try again shortly.");
   if (r.status === 401) throw new Error("GitHub didn't accept that token. Check you copied all of it and gave it Contents: Read and write.");
   if (r.status === 404) throw new Error("This token can't see tidbyt-push. Make a new one with that repository selected.");
   if (r.status === 409) throw new Error("The rotation was changed somewhere else. Reload the page, then make your change again.");
@@ -370,7 +372,20 @@ function renderAll(dirty) {
   playIdx = k < 0 ? 0 : k; play();
   if (dirty) changed();
 }
+function saveViaGitHub() {
+  // No token: GitHub's own page does the saving, signed in as you. It opens with the new
+  // rotation filled in as inbox/<time>.conf; tapping "Commit changes" applies it.
+  const text = serialize();
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
+  const url = "https://github.com/" + REPO + "/new/main?filename=" + encodeURIComponent("inbox/" + stamp + ".conf")
+    + "&value=" + encodeURIComponent(text) + "&message=" + encodeURIComponent("Update rotation from manager");
+  window.open(url, "_blank");
+  saved = text;
+  $("#savebar").classList.remove("show");
+  toast("GitHub opened with your changes. Tap \u201cCommit changes\u201d there; the sign updates about 10 minutes later.");
+}
 async function save() {
+  if (!token) return saveViaGitHub();
   const btn = $("#save"); btn.disabled = true; $("#saveMsg").textContent = "Saving…";
   try {
     const text = serialize();
@@ -394,8 +409,9 @@ async function load() {
   renderAll(false);
 }
 async function start() {
-  $("#connect").hidden = !!token; $("#app").hidden = !token;
-  if (!token) { $("#screenEmpty").textContent = "Connect to see your sign"; return; }
+  $("#connect").hidden = true; $("#app").hidden = false;
+  $("#logout").hidden = !token;
+  $("#saveMode").textContent = token ? "Saves go straight to your sign." : "Saving opens GitHub (you're already signed in there): tap \u201cCommit changes\u201d to confirm.";
   try { await load(); }
   catch (e) {
     if (/token|see tidbyt/.test(e.message)) { localStorage.removeItem("tidbyt_token"); token = ""; start(); $("#connectMsg").textContent = e.message; $("#connectMsg").className = "toast err"; }
