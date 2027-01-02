@@ -3,162 +3,411 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tidbyt apps</title>
+<title>Desk sign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#0e0f12; --card:#181a20; --line:#2a2d36; --text:#e8e9ed; --dim:#8b8f9a; --accent:#27d3ff; --bad:#ff6b6b; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system, system-ui, sans-serif; }
-  main { max-width:720px; margin:0 auto; padding:24px 16px 80px; }
-  h1 { font-size:22px; margin:0 0 4px; }
-  .sub { color:var(--dim); margin:0 0 20px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:10px; }
-  .row { display:flex; gap:10px; align-items:center; }
-  .slide.off { opacity:.45; }
-  .slide .name { font-weight:600; flex:1; min-width:0; }
-  .slide select { flex:1; }
-  .slide textarea { width:100%; margin-top:10px; min-height:44px; resize:vertical; font:12px ui-monospace, monospace; }
-  input, select, textarea { background:#0b0c0f; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
-  input.secs { width:64px; text-align:right; }
-  button { background:#242732; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font:inherit; cursor:pointer; }
-  button:hover { border-color:var(--dim); }
-  button.icon { padding:6px 9px; }
-  button.primary { background:var(--accent); color:#001318; border:0; font-weight:600; }
-  button.danger { color:var(--bad); }
-  .bar { display:flex; gap:10px; margin-top:16px; align-items:center; flex-wrap:wrap; }
-  #status { color:var(--dim); font-size:13px; }
-  #status.err { color:var(--bad); }
-  .total { margin-left:auto; color:var(--dim); font-size:13px; }
-  label.chk { display:flex; gap:6px; align-items:center; color:var(--dim); font-size:13px; }
-  details { margin-top:28px; color:var(--dim); }
-  details input { width:100%; margin:8px 0; }
-  a { color:var(--accent); }
+  :root {
+    --concrete: #d9dcdf;   /* page: the desk */
+    --surface:  #f4f5f6;   /* panels */
+    --ink:      #1c2228;
+    --muted:    #5d6670;
+    --rule:     #c3c8cd;
+    --bezel:    #15181b;   /* the board's frame */
+    --amber:    #ffb000;   /* LED amber: marks what's playing / selected */
+    --red:      #c4372c;
+    --r-lg: 18px; --r-md: 10px; --r-sm: 6px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--concrete); color: var(--ink);
+         font: 16px/1.5 "Instrument Sans", system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 120px; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+  /* ---- the board: the one bold thing on the page ---- */
+  .board { background: var(--bezel); border-radius: var(--r-lg); padding: 18px;
+           box-shadow: 0 1px 0 #ffffff55 inset, 0 24px 40px -24px #0006; }
+  .screen { position: relative; aspect-ratio: 2 / 1; background: #000; border-radius: 4px; overflow: hidden; }
+  .screen img, .screen canvas { position: absolute; inset: 0; width: 100%; height: 100%;
+           image-rendering: pixelated; object-fit: fill; }
+  /* LED dots: mask every pixel into a round lamp with dark gaps between */
+  .screen::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+           background: radial-gradient(circle at center, transparent 52%, #000 64%);
+           background-size: calc(100% / 64) calc(100% / 32); }
+  .screen .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #6b737b; font-size: 14px; z-index: 1; }
+  .screen .empty[hidden] { display: none; }
+  .board-foot { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; color: #9aa2aa; font-size: 14px; }
+  .board-foot b { color: #fff; font-weight: 600; }
+
+  /* ---- rotation strip: width of each block = how long it shows ---- */
+  h2 { font-size: 15px; font-weight: 600; margin: 32px 0 10px; }
+  .hint { color: var(--muted); font-size: 14px; margin: -6px 0 12px; }
+  .strip { display: flex; gap: 4px; align-items: stretch; }
+  .seg { position: relative; min-width: 56px; border: 0; border-radius: var(--r-sm); padding: 10px 10px 12px;
+         background: var(--surface); text-align: left; cursor: pointer; overflow: hidden;
+         box-shadow: inset 0 0 0 1px var(--rule); }
+  .seg .nm { display: block; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seg .s { display: block; color: var(--muted); font-size: 13px; }
+  .seg.sel { box-shadow: inset 0 0 0 2px var(--ink); }
+  .seg.off { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); color: var(--muted); }
+  .seg.off .nm { text-decoration: line-through; font-weight: 500; }
+  .seg .bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--amber); }
+  .seg.playing .bar { animation: fill linear forwards; }
+  @keyframes fill { to { width: 100%; } }
+  .add { flex: 0 0 56px; border: 1px dashed var(--muted); background: transparent; border-radius: var(--r-sm);
+         font-size: 22px; color: var(--muted); cursor: pointer; }
+  .add:hover { color: var(--ink); border-color: var(--ink); }
+
+  /* ---- editor for the selected app ---- */
+  .editor { background: var(--surface); border-radius: var(--r-md); padding: 20px; margin-top: 12px; }
+  .ed-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .ed-head h3 { margin: 0; font-size: 20px; flex: 1; }
+  .move { display: flex; gap: 4px; }
+  .btn { border: 1px solid var(--rule); background: #fff; border-radius: var(--r-sm); padding: 8px 12px; cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: var(--ink); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.quiet { border-color: transparent; background: transparent; color: var(--red); padding-left: 0; }
+  .field { margin-bottom: 16px; }
+  .field > label, .field > .lbl { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .field input[type=text], .field select { width: 100%; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: #fff; }
+  .note { font-size: 14px; color: var(--muted); background: #fff; border-left: 3px solid var(--amber); padding: 8px 12px; margin: 0 0 16px; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+  .secs { display: flex; align-items: center; gap: 0; }
+  .secs button { width: 44px; height: 44px; border: 1px solid var(--rule); background: #fff; font-size: 20px; cursor: pointer; }
+  .secs button:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); }
+  .secs button:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+  .secs output { min-width: 96px; height: 44px; display: grid; place-items: center; border-block: 1px solid var(--rule); background: #fff; font-weight: 600; }
+  .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .switch input { width: 20px; height: 20px; accent-color: var(--ink); }
+  .row2 { display: flex; gap: 24px; flex-wrap: wrap; align-items: end; }
+  .loc { position: relative; }
+  .loc ul { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 4px 0 0; padding: 4px; list-style: none; background: #fff; border: 1px solid var(--rule); border-radius: var(--r-sm); box-shadow: 0 8px 20px -8px #0004; }
+  .loc li button { width: 100%; text-align: left; padding: 8px 10px; border: 0; background: none; border-radius: 4px; cursor: pointer; }
+  .loc li button:hover, .loc li button:focus-visible { background: var(--concrete); }
+  .loc li small { color: var(--muted); }
+  details.adv { margin-top: 4px; }
+  details.adv summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  details.adv input { width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); font-size: 13px; font-family: ui-monospace, Menlo, monospace; }
+
+  /* ---- add-app picker ---- */
+  .picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; }
+  .picker button { padding: 14px; text-align: left; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; }
+  .picker button:hover { border-color: var(--ink); }
+  .picker small { display: block; color: var(--muted); }
+
+  /* ---- save bar, only when something changed ---- */
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
+             background: var(--ink); color: #fff; transform: translateY(110%); transition: transform .2s ease; }
+  .savebar.show { transform: none; }
+  .savebar .in { width: 100%; max-width: 724px; display: flex; gap: 12px; align-items: center; }
+  .savebar span { flex: 1; font-size: 15px; }
+  .savebar .btn { background: var(--amber); border-color: var(--amber); color: #1c1400; font-weight: 700; }
+  .savebar .undo { background: transparent; border-color: #ffffff44; color: #fff; font-weight: 500; }
+  .toast { color: var(--muted); font-size: 14px; margin-top: 10px; min-height: 21px; }
+  .toast.err { color: var(--red); }
+
+  /* ---- first-time connect ---- */
+  .connect { background: var(--surface); border-radius: var(--r-md); padding: 22px; margin-top: 24px; }
+  .connect h2 { margin-top: 0; font-size: 18px; }
+  .connect ol { padding-left: 20px; color: var(--muted); }
+  .connect ol b { color: var(--ink); }
+  .connect .row { display: flex; gap: 8px; margin-top: 14px; }
+  .connect input { flex: 1; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: #fff; }
+  .foot { margin-top: 40px; font-size: 14px; color: var(--muted); }
+  .foot button { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { .seg.playing .bar { animation: none; width: 100%; } .savebar { transition: none; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Tidbyt apps</h1>
-  <p class="sub">The board rotates through these in order. Saving updates the board within about 10 minutes.</p>
+  <section class="board" aria-label="Preview of the board">
+    <div class="screen" id="screen"><div class="empty" id="screenEmpty">Loading…</div></div>
+    <div class="board-foot"><span id="nowName">&nbsp;</span><span id="loopLen"></span></div>
+  </section>
 
-  <div id="login" class="card" hidden>
-    <p style="margin-top:0">To save changes, this page needs a GitHub access token that can edit <b>jonfak/tidbyt-push</b>. It stays in this browser only.</p>
-    <ol style="color:var(--dim);padding-left:18px">
-      <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → new fine-grained token</a>.</li>
-      <li>Repository access: <b>Only select repositories → tidbyt-push</b>.</li>
-      <li>Permissions: <b>Contents → Read and write</b>. Generate, then paste it below.</li>
+  <div id="connect" class="connect" hidden>
+    <h2>Connect to your sign</h2>
+    <p>Changes are saved to your GitHub repo, so this page needs a key that can edit it. You only do this once per device, and the key stays on this device.</p>
+    <ol>
+      <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub's new token page</a>.</li>
+      <li>Under <b>Repository access</b>, pick <b>Only select repositories</b> and choose <b>tidbyt-push</b>.</li>
+      <li>Under <b>Permissions</b>, set <b>Contents</b> to <b>Read and write</b>.</li>
+      <li>Click <b>Generate token</b>, copy it, and paste it here.</li>
     </ol>
-    <div class="row"><input id="token" type="password" placeholder="github_pat_…" style="flex:1" autocomplete="off"><button class="primary" id="saveToken">Continue</button></div>
+    <div class="row"><input id="token" type="password" placeholder="Paste token" autocomplete="off" aria-label="GitHub token"><button class="btn" id="saveToken">Connect</button></div>
+    <p class="toast" id="connectMsg"></p>
   </div>
 
   <div id="app" hidden>
-    <div id="list"></div>
-    <div class="bar">
-      <button id="add">+ Add app</button>
-      <button class="primary" id="save">Save to board</button>
-      <span id="status"></span>
-      <span class="total" id="total"></span>
-    </div>
-    <details>
-      <summary>Settings</summary>
-      <button class="danger" id="logout" style="margin-top:8px">Forget my token on this device</button>
-    </details>
+    <h2>Rotation</h2>
+    <p class="hint">Plays left to right, then repeats. Wider blocks stay on screen longer.</p>
+    <div class="strip" id="strip"></div>
+    <div id="panel"></div>
+    <p class="toast" id="toast"></p>
+    <p class="foot">Saved changes reach the sign in about 10 minutes. <button id="logout">Disconnect this device</button></p>
   </div>
 </main>
 
-<script>
-const REPO = "jonfak/tidbyt-push", FILE = "playlist.conf", API = "https://api.github.com/repos/" + REPO;
-const $ = s => document.querySelector(s);
-let token = localStorage.getItem("tidbyt_token") || "";
-let header = [], slides = [], sha = null, apps = [];
+<div class="savebar" id="savebar" role="region" aria-label="Unsaved changes">
+  <div class="in"><span id="saveMsg">You have unsaved changes</span>
+    <button class="btn undo" id="discard">Undo</button>
+    <button class="btn" id="save">Save to sign</button></div>
+</div>
 
-function status(msg, err) { const el = $("#status"); el.textContent = msg; el.className = err ? "err" : ""; }
+<script>
+const REPO = "jonfak/tidbyt-push", API = "https://api.github.com/repos/" + REPO;
+const SITE = "https://jonfak.github.io/tidbyt-push/";
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+let token = localStorage.getItem("tidbyt_token") || "";
+let header = [], slides = [], saved = "", sha = null, apps = [], meta = {}, sel = 0, mode = "edit", stamp = Date.now();
+
+/* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
   const r = await fetch(API + path, { ...opts, headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", ...(opts.headers || {}) } });
-  if (!r.ok) throw new Error(r.status === 401 ? "Token was rejected. Check it and try again." : r.status === 409 ? "The playlist changed elsewhere. Reload and try again." : "GitHub error " + r.status);
+  if (r.status === 401) throw new Error("GitHub didn't accept that token. Check you copied all of it and gave it Contents: Read and write.");
+  if (r.status === 404) throw new Error("This token can't see tidbyt-push. Make a new one with that repository selected.");
+  if (r.status === 409) throw new Error("The rotation was changed somewhere else. Reload the page, then make your change again.");
+  if (!r.ok) throw new Error("GitHub returned an error (" + r.status + "). Try again in a minute.");
   return r.json();
 }
 const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), c => c.charCodeAt(0)));
 const b64enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 
-// A slide line: "<secs> <app> [args]". Disabled slides are the same line behind "# ".
-const SLIDE = /^(#\s*)?(\d+)\s+(apps\/\S+)\s*(.*)$/;
+/* ---------- playlist.conf <-> slides ---------- */
+const LINE = /^(#\s*)?(\d+)\s+(apps\/\S+)\s*(.*)$/;
+function splitArgs(str) {                      // shell-style: key=value, key='{"json"}', key="a b"
+  const out = {}, re = /(\w+)=('([^']*)'|"([^"]*)"|(\S+))/g; let m;
+  while ((m = re.exec(str))) out[m[1]] = m[3] ?? m[4] ?? m[5];
+  return out;
+}
+function joinArgs(o) {
+  return Object.entries(o).filter(([, v]) => v !== "" && v != null).map(([k, v]) =>
+    /^\$\{\w+\}$/.test(v) ? `${k}=${v}` : /['\s"{}]/.test(v) ? `${k}='${v.replace(/'/g, "")}'` : `${k}=${v}`).join(" ");
+}
 function parse(text) {
-  header = []; slides = [];
+  header = []; slides = []; let i = 0;
   for (const line of text.split("\n")) {
-    const m = line.match(SLIDE);
-    if (m) slides.push({ on: !m[1], secs: +m[2], app: m[3], args: m[4] });
+    const m = line.match(LINE);
+    if (m) slides.push({ on: !m[1], secs: +m[2], app: m[3], args: splitArgs(m[4]), frame: i++ });
     else if (!slides.length && line.trim()) header.push(line);
   }
 }
 function serialize() {
-  const w = Math.max(...apps.map(a => a.length), 10);
   return header.join("\n") + "\n\n" + slides.map(s =>
-    (s.on ? "" : "# ") + String(s.secs).padEnd(4) + s.app.padEnd(w + 2) + s.args.trim()).join("\n") + "\n";
+    `${s.on ? "" : "# "}${String(s.secs).padEnd(4)}${s.app.padEnd(24)}${joinArgs(fixed(s))}`.trimEnd()).join("\n") + "\n";
 }
+function fixed(s) {                           // keep values the page never shows (like secret keys)
+  const o = { ...s.args };
+  for (const f of meta[s.app]?.fields || []) if (f.type === "fixed") o[f.key] = f.value;
+  return o;
+}
+const nameOf = app => meta[app]?.name || app.replace("apps/", "").replace(/_/g, " ");
+const isDirty = () => serialize() !== saved;
 
-function render() {
-  const list = $("#list"); list.innerHTML = "";
-  slides.forEach((s, i) => {
-    const el = document.createElement("div");
-    el.className = "card slide" + (s.on ? "" : " off");
-    const opts = [...new Set([...apps, s.app])].map(a => `<option ${a === s.app ? "selected" : ""}>${a}</option>`).join("");
-    el.innerHTML = `
-      <div class="row">
-        <select data-k="app">${opts}</select>
-        <input class="secs" type="number" min="2" max="120" value="${s.secs}" data-k="secs" title="Seconds on screen"><span style="color:var(--dim)">s</span>
-      </div>
-      <textarea data-k="args" placeholder="settings, e.g. msg=&quot;Hi&quot;" spellcheck="false"></textarea>
-      <div class="row" style="margin-top:8px">
-        <label class="chk"><input type="checkbox" data-k="on" ${s.on ? "checked" : ""}> Show</label>
-        <span style="flex:1"></span>
-        <button class="icon" data-act="up" ${i ? "" : "disabled"} title="Move up">↑</button>
-        <button class="icon" data-act="down" ${i < slides.length - 1 ? "" : "disabled"} title="Move down">↓</button>
-        <button class="icon danger" data-act="del" title="Remove">✕</button>
-      </div>`;
-    el.querySelector("textarea").value = s.args;
-    el.addEventListener("input", e => {
-      const k = e.target.dataset.k; if (!k) return;
-      s[k] = k === "on" ? e.target.checked : k === "secs" ? Math.max(2, +e.target.value || 8) : e.target.value;
-      if (k === "on") el.classList.toggle("off", !s.on);
-      dirty();
-    });
-    el.addEventListener("click", e => {
-      const a = e.target.dataset.act; if (!a) return;
-      if (a === "del") slides.splice(i, 1);
-      else { const j = a === "up" ? i - 1 : i + 1; [slides[i], slides[j]] = [slides[j], slides[i]]; }
-      dirty(); render();
-    });
-    list.appendChild(el);
+/* ---------- board preview ---------- */
+let playTimer, clockTimer, playIdx = 0;
+function shown() { return slides.map((s, i) => ({ s, i })).filter(x => x.s.on); }
+function play() {
+  clearTimeout(playTimer); clearInterval(clockTimer);
+  const list = shown();
+  const total = list.reduce((t, x) => t + x.s.secs, 0);
+  $("#loopLen").textContent = list.length ? `${list.length} apps · ${total}s loop` : "";
+  if (!list.length) return paint(null, "Nothing in the rotation yet");
+  const { s, i } = list[playIdx % list.length];
+  paint(s, null, i);
+  $("#nowName").innerHTML = `Now showing <b>${esc(nameOf(s.app))}</b>`;
+  document.querySelectorAll(".seg").forEach(el => {
+    el.classList.remove("playing"); const b = el.querySelector(".bar"); if (b) b.style.animationDuration = "";
   });
-  const secs = slides.filter(s => s.on).reduce((t, s) => t + s.secs, 0);
-  $("#total").textContent = `${slides.filter(s => s.on).length} showing · ${secs}s per loop`;
+  const seg = document.querySelector(`.seg[data-i="${i}"]`);
+  if (seg) { void seg.offsetWidth; seg.querySelector(".bar").style.animationDuration = s.secs + "s"; seg.classList.add("playing"); }
+  playTimer = setTimeout(() => { playIdx++; play(); }, s.secs * 1000);
 }
-function dirty() { status("Unsaved changes"); const secs = slides.filter(s => s.on).reduce((t, s) => t + s.secs, 0); $("#total").textContent = `${slides.filter(s => s.on).length} showing · ${secs}s per loop`; }
+function paint(s, msg) {
+  const scr = $("#screen");
+  scr.querySelectorAll("img,canvas").forEach(n => n.remove());
+  const empty = $("#screenEmpty"); empty.hidden = true;
+  if (!s) { empty.textContent = msg; empty.hidden = false; return; }
+  if (s.app === "apps/clock") {                   // the real sign draws the clock live; mirror that here
+    const c = document.createElement("canvas"); c.width = 64; c.height = 32; scr.prepend(c);
+    const draw = () => drawClock(c, s.args.tz || "America/Los_Angeles");
+    draw(); clockTimer = setInterval(draw, 1000); return;
+  }
+  if (s.frame == null) { empty.textContent = "Preview appears after you save"; empty.hidden = false; return; }
+  const img = new Image(); img.alt = nameOf(s.app) + " preview";
+  img.src = `${SITE}frames/${s.frame}.gif?v=${stamp}`;
+  img.onerror = () => { img.remove(); empty.textContent = "No preview yet. Save, then check back in a few minutes."; empty.hidden = false; };
+  scr.prepend(img);
+}
+function drawClock(c, tz) {
+  const x = c.getContext("2d"), now = new Date();
+  const t = now.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).split(" ");
+  const d = now.toLocaleDateString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" }).replace(",", "");
+  x.fillStyle = "#000"; x.fillRect(0, 0, 64, 32); x.textBaseline = "top"; x.imageSmoothingEnabled = false;
+  x.font = "bold 14px monospace"; x.fillStyle = "#fff";
+  const w = x.measureText(t[0]).width; const left = Math.round((64 - w - 12) / 2);
+  x.fillText(t[0], left, 3);
+  x.font = "7px monospace"; x.fillStyle = "#00b4ff"; x.fillText(t[1], left + w + 2, 4);
+  x.fillStyle = "#787878"; x.fillText(d, Math.round((64 - x.measureText(d).width) / 2), 22);
+}
 
-async function load() {
-  status("Loading…");
-  const [file, dir] = await Promise.all([gh("/contents/" + FILE), gh("/contents/apps")]);
-  sha = file.sha; apps = dir.filter(d => d.type === "dir").map(d => "apps/" + d.name);
-  parse(b64dec(file.content)); render(); status("");
+/* ---------- rotation strip ---------- */
+function renderStrip() {
+  const strip = $("#strip"); strip.innerHTML = "";
+  slides.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.className = "seg" + (i === sel && mode === "edit" ? " sel" : "") + (s.on ? "" : " off");
+    b.dataset.i = i; b.style.flex = `${s.on ? s.secs : 4} 1 0`;
+    b.setAttribute("aria-pressed", i === sel && mode === "edit");
+    b.innerHTML = `<span class="nm">${esc(nameOf(s.app))}</span><span class="s">${s.on ? s.secs + "s" : "Hidden"}</span><span class="bar"></span>`;
+    b.onclick = () => { sel = i; mode = "edit"; renderAll(false); };
+    strip.appendChild(b);
+  });
+  const add = document.createElement("button");
+  add.className = "add"; add.textContent = "+"; add.setAttribute("aria-label", "Add an app");
+  add.onclick = () => { mode = "add"; renderAll(false); };
+  strip.appendChild(add);
+}
+
+/* ---------- editor ---------- */
+const ZONES = (Intl.supportedValuesOf?.("timeZone") || ["America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York"]);
+function fieldHTML(f, v, i) {
+  const id = `f${i}_${f.key}`;
+  if (f.type === "timezone")
+    return `<div class="field"><label for="${id}">${esc(f.label)}</label><select id="${id}" data-key="${f.key}">${
+      ZONES.map(z => `<option ${z === (v || f.default) ? "selected" : ""}>${z}</option>`).join("")}</select></div>`;
+  if (f.type === "choice")
+    return `<div class="field"><label for="${id}">${esc(f.label)}</label><select id="${id}" data-key="${f.key}">${
+      f.options.map(([val, lab]) => `<option value="${val}" ${val === (v || f.default) ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select></div>`;
+  if (f.type === "location") {
+    let label = ""; try { label = JSON.parse(v).description; } catch {}
+    return `<div class="field loc"><label for="${id}">${esc(f.label)}</label><input type="text" id="${id}" data-loc="${f.key}" value="${esc(label)}" placeholder="Search for a city" autocomplete="off"><ul hidden></ul></div>`;
+  }
+  return `<div class="field"><label for="${id}">${esc(f.label)}</label><input type="text" id="${id}" data-key="${f.key}" value="${esc(v ?? f.default ?? "")}"></div>`;
+}
+function renderPanel() {
+  const panel = $("#panel");
+  if (mode === "add") {
+    panel.innerHTML = `<div class="editor"><div class="ed-head"><h3>Add an app</h3><button class="btn" id="cancelAdd">Cancel</button></div>
+      <div class="picker">${apps.map(a => `<button data-app="${a}">${esc(nameOf(a))}<small>${esc(meta[a]?.note ? "Needs setup" : "Ready to use")}</small></button>`).join("")}</div></div>`;
+    panel.querySelector("#cancelAdd").onclick = () => { mode = "edit"; renderAll(false); };
+    panel.querySelectorAll("[data-app]").forEach(b => b.onclick = () => {
+      const app = b.dataset.app, args = {};
+      for (const f of meta[app]?.fields || []) if (f.default) args[f.key] = f.default;
+      slides.push({ on: true, secs: 8, app, args, frame: null });
+      sel = slides.length - 1; mode = "edit"; renderAll(true);
+    });
+    return;
+  }
+  const s = slides[sel]; if (!s) { panel.innerHTML = ""; return; }
+  const fields = (meta[s.app]?.fields || []).filter(f => f.type !== "fixed");
+  const known = new Set((meta[s.app]?.fields || []).map(f => f.key));
+  const extra = Object.fromEntries(Object.entries(s.args).filter(([k]) => !known.has(k)));
+  panel.innerHTML = `<div class="editor">
+    <div class="ed-head"><h3>${esc(nameOf(s.app))}</h3>
+      <div class="move"><button class="btn" data-mv="-1" ${sel ? "" : "disabled"} aria-label="Play earlier">← Earlier</button>
+      <button class="btn" data-mv="1" ${sel < slides.length - 1 ? "" : "disabled"} aria-label="Play later">Later →</button></div></div>
+    ${meta[s.app]?.note ? `<p class="note">${esc(meta[s.app].note)}</p>` : ""}
+    <div class="row2">
+      <div class="field"><span class="lbl">Time on screen</span>
+        <div class="secs"><button data-d="-1" aria-label="Less time">−</button><output id="secsOut">${s.secs} seconds</output><button data-d="1" aria-label="More time">+</button></div></div>
+      <div class="field"><label class="switch"><input type="checkbox" id="onSw" ${s.on ? "checked" : ""}> Show in rotation</label></div>
+    </div>
+    ${fields.map(f => fieldHTML(f, s.args[f.key], sel)).join("")}
+    ${!meta[s.app] || Object.keys(extra).length ? `<details class="adv" ${meta[s.app] ? "" : "open"}><summary>Advanced settings</summary>
+      <input type="text" id="extra" value="${esc(joinArgs(extra))}" spellcheck="false" aria-label="Advanced settings, as key=value"></details>` : ""}
+    <button class="btn quiet" id="remove">Remove from sign</button>
+  </div>`;
+
+  panel.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => {
+    const j = sel + +b.dataset.mv; [slides[sel], slides[j]] = [slides[j], slides[sel]]; sel = j; renderAll(true);
+  });
+  panel.querySelectorAll("[data-d]").forEach(b => b.onclick = () => {
+    s.secs = Math.min(60, Math.max(3, s.secs + +b.dataset.d)); $("#secsOut").textContent = s.secs + " seconds"; renderStrip(); changed();
+  });
+  $("#onSw").onchange = e => { s.on = e.target.checked; renderAll(true); };
+  panel.querySelectorAll("[data-key]").forEach(el => el.oninput = () => { s.args[el.dataset.key] = el.value; changed(); if (s.app === "apps/clock") play(); });
+  const ex = $("#extra"); if (ex) ex.oninput = () => {
+    for (const k of Object.keys(s.args)) if (!known.has(k)) delete s.args[k];
+    Object.assign(s.args, splitArgs(ex.value)); changed();
+  };
+  panel.querySelectorAll("[data-loc]").forEach(el => wireLocation(el, s));
+  $("#remove").onclick = () => { slides.splice(sel, 1); sel = Math.max(0, sel - 1); renderAll(true); };
+}
+function wireLocation(input, s) {                 // city search (Open-Meteo, free, no key)
+  const ul = input.nextElementSibling; let t;
+  input.oninput = () => {
+    clearTimeout(t); const q = input.value.trim();
+    if (q.length < 2) { ul.hidden = true; return; }
+    t = setTimeout(async () => {
+      try {
+        const r = await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=5&name=" + encodeURIComponent(q))).json();
+        const res = r.results || [];
+        ul.innerHTML = res.length ? res.map((p, k) => `<li><button data-k="${k}">${esc(p.name)} <small>${esc([p.admin1, p.country].filter(Boolean).join(", "))}</small></button></li>`).join("")
+                                  : `<li style="padding:8px 10px;color:var(--muted)">No places match "${esc(q)}"</li>`;
+        ul.hidden = false;
+        ul.querySelectorAll("button").forEach(b => b.onclick = () => {
+          const p = res[+b.dataset.k], desc = [p.name, p.admin1].filter(Boolean).join(", ");
+          s.args[input.dataset.loc] = JSON.stringify({ lat: String(p.latitude), lng: String(p.longitude), description: desc, timezone: p.timezone });
+          input.value = desc; ul.hidden = true; changed();
+        });
+      } catch { ul.innerHTML = `<li style="padding:8px 10px;color:var(--muted)">Couldn't search places. Check your connection.</li>`; ul.hidden = false; }
+    }, 250);
+  };
+  input.onblur = () => setTimeout(() => ul.hidden = true, 150);
+}
+
+/* ---------- save ---------- */
+function changed() { $("#savebar").classList.toggle("show", isDirty()); toast(""); }
+function toast(m, err) { const t = $("#toast"); t.textContent = m; t.className = "toast" + (err ? " err" : ""); }
+function renderAll(dirty) {
+  renderStrip(); renderPanel();
+  const k = shown().findIndex(x => x.i === sel);   // show the app you picked, then carry on from there
+  playIdx = k < 0 ? 0 : k; play();
+  if (dirty) changed();
 }
 async function save() {
-  $("#save").disabled = true; status("Saving…");
+  const btn = $("#save"); btn.disabled = true; $("#saveMsg").textContent = "Saving…";
   try {
-    const r = await gh("/contents/" + FILE, { method: "PUT", body: JSON.stringify({ message: "Update playlist from manager", content: b64enc(serialize()), sha }) });
-    sha = r.content.sha; status("Saved. The board updates within about 10 minutes.");
-  } catch (e) { status(e.message, true); }
-  $("#save").disabled = false;
+    const text = serialize();
+    const r = await gh("/contents/playlist.conf", { method: "PUT", body: JSON.stringify({ message: "Update rotation from manager", content: b64enc(text), sha }) });
+    sha = r.content.sha; saved = text;
+    $("#savebar").classList.remove("show");
+    toast("Saved. The sign updates in about 10 minutes.");
+  } catch (e) { toast(e.message, true); }
+  btn.disabled = false; $("#saveMsg").textContent = "You have unsaved changes";
 }
 
+/* ---------- start ---------- */
+async function load() {
+  const [file, dir, m] = await Promise.all([
+    gh("/contents/playlist.conf"), gh("/contents/apps"),
+    fetch(SITE + "apps.json?v=" + Date.now()).then(r => r.ok ? r.json() : {}).catch(() => ({}))]);
+  meta = m; sha = file.sha;
+  apps = dir.filter(d => d.type === "dir").map(d => "apps/" + d.name)
+            .sort((a, b) => (meta[b] ? 1 : 0) - (meta[a] ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
+  saved = b64dec(file.content); parse(saved); saved = serialize();
+  renderAll(false);
+}
 async function start() {
-  $("#login").hidden = !!token; $("#app").hidden = !token;
-  if (!token) return;
-  try { await load(); } catch (e) { status(e.message, true); if (/rejected/.test(e.message)) { localStorage.removeItem("tidbyt_token"); token = ""; start(); } }
+  $("#connect").hidden = !!token; $("#app").hidden = !token;
+  if (!token) { $("#screenEmpty").textContent = "Connect to see your sign"; return; }
+  try { await load(); }
+  catch (e) {
+    if (/token|see tidbyt/.test(e.message)) { localStorage.removeItem("tidbyt_token"); token = ""; start(); $("#connectMsg").textContent = e.message; $("#connectMsg").className = "toast err"; }
+    else toast(e.message, true);
+  }
 }
 $("#saveToken").onclick = () => { token = $("#token").value.trim(); if (token) { localStorage.setItem("tidbyt_token", token); start(); } };
+$("#token").onkeydown = e => { if (e.key === "Enter") $("#saveToken").click(); };
 $("#logout").onclick = () => { localStorage.removeItem("tidbyt_token"); token = ""; start(); };
-$("#add").onclick = () => { slides.push({ on: true, secs: 8, app: apps[0] || "apps/message", args: "" }); dirty(); render(); };
 $("#save").onclick = save;
-window.addEventListener("beforeunload", e => { if ($("#status").textContent === "Unsaved changes") e.preventDefault(); });
+$("#discard").onclick = () => { parse(saved); sel = Math.min(sel, slides.length - 1); mode = "edit"; renderAll(false); $("#savebar").classList.remove("show"); };
+window.addEventListener("beforeunload", e => { if (token && isDirty()) e.preventDefault(); });
 start();
 </script>
 </body>
